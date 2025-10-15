@@ -6,7 +6,7 @@ part of 'configs_adapter.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$configsAdapterHash() => r'd272a3244e5ed028c3fc71aa46a1c8fd19b82b6d';
+String _$configsAdapterHash() => r'9ed12f658047fbda34505777db92253f52d17302';
 
 /// Copied from Dart SDK
 class _SystemHash {
