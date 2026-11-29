@@ -13,12 +13,13 @@ import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/configs/presention/app/adapter/configs_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/ping_nodes_provider.dart';
-import 'package:vendervpn/src/home/presentation/views/widgets/config_tile.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/fastest_server_card.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/import_action_card.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/local_nodes_grouped_list.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/qr_scanner_sheet.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/tab_pill_button.dart';
+import 'package:vendervpn/src/nodes/presentation/models/cloud_location_group.dart';
+import 'package:vendervpn/src/nodes/presentation/views/widgets/cloud_location_tile.dart';
 
 class NodesView extends ConsumerWidget {
   const NodesView({super.key});
@@ -518,6 +519,82 @@ class NodesView extends ConsumerWidget {
     }
   }
 
+  /// Tap-to-test & connect fastest node within a single [CloudLocationGroup].
+  ///
+  /// Runs parallel delay tests (2.5s timeout per node) across every node in
+  /// the group, picks the lowest positive delay, falls back to the first
+  /// node if every probe times out, then connects to the winner.
+  Future<void> _connectToFastestInLocation(
+    BuildContext context,
+    WidgetRef ref,
+    CloudLocationGroup group,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final uiState = ref.read(nodesViewUiStateProvider);
+    if (uiState.testingLocationCode != null || uiState.isAutoConnectingFastest) {
+      return;
+    }
+
+    // Capture notifiers before any await gaps (same reasoning as
+    // _connectToFastestServer: the view can unmount mid-flight).
+    final uiNotifier = ref.read(nodesViewUiStateProvider.notifier);
+    final cloudConfigsNotifier = ref.read(currentConfigsListProvider.notifier);
+    final connAdapter = ref.read(connectionAdapterProvider.notifier);
+    final currentConfigNotifier = ref.read(currentConfigProvider.notifier);
+    final ping = ref.read(pingNodesProvider);
+
+    uiNotifier.setTestingLocationCode(group.countryCode);
+    try {
+      final results = await Future.wait(
+        group.nodes.map((node) async {
+          final delay = await ping
+              .single(node)
+              .timeout(
+                const Duration(milliseconds: 2500),
+                onTimeout: () => -1,
+              );
+          cloudConfigsNotifier.updateConfigPing(node.id, delay);
+          return (node: node, delay: delay);
+        }),
+      );
+
+      final reachable = results.where((r) => r.delay > 0).toList()
+        ..sort((a, b) => a.delay.compareTo(b.delay));
+      final winner =
+          reachable.isNotEmpty ? reachable.first.node : group.nodes.first;
+
+      uiNotifier.setTestingLocationCode(null);
+      if (!context.mounted) return;
+
+      final connectionState = ref.read(connectionAdapterProvider);
+      final isConnected = connectionState is ConnectionStateConnected;
+      final currentConfig = ref.read(currentConfigProvider);
+
+      if (isConnected && currentConfig?.id == winner.id) {
+        return;
+      }
+
+      if (isConnected) {
+        await connAdapter.stopConnection();
+        await Future.delayed(const Duration(milliseconds: 250));
+      }
+
+      await currentConfigNotifier.setCurrentConfig(winner);
+      await connAdapter.startConnection();
+    } catch (e) {
+      if (context.mounted) {
+        CoreUtils.showSnackBar(
+          context,
+          true,
+          title: l10n.error,
+          message: e.toString(),
+        );
+      }
+    } finally {
+      uiNotifier.setTestingLocationCode(null);
+    }
+  }
+
   Future<void> _pingAllActiveTab(WidgetRef ref) async {
     final uiState = ref.read(nodesViewUiStateProvider);
     if (uiState.isPingingAll || uiState.isAutoConnectingFastest) return;
@@ -575,6 +652,7 @@ class NodesView extends ConsumerWidget {
     final textColor = Colours.classicAdabtiveTextColor(context);
     final surfaceColor = Colours.cardSurface(context);
     final activeList = selectedTab == 0 ? cloudConfigs : localConfigs;
+    final cloudLocationGroups = CloudLocationGroup.groupByCountry(cloudConfigs);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
@@ -839,7 +917,7 @@ class NodesView extends ConsumerWidget {
                     ? ListView.builder(
                       physics: const BouncingScrollPhysics(),
                       padding: const EdgeInsets.only(bottom: 120),
-                      itemCount: activeList.length + 1,
+                      itemCount: cloudLocationGroups.length + 1,
                       itemBuilder: (context, index) {
                         if (index == 0) {
                           return FastestServerCard(
@@ -852,14 +930,26 @@ class NodesView extends ConsumerWidget {
                             onTap: () => _connectToFastestServer(context, ref),
                           );
                         }
-                        final config = activeList[index - 1];
-                        return ConfigTile(
-                          config: config,
-                          isConnected: isConnected,
-                          isLocal: false,
-                          isFastest:
-                              fastestCloudNode != null &&
-                              config.id == fastestCloudNode.id,
+                        final group = cloudLocationGroups[index - 1];
+                        final isConnectedHere =
+                            isConnected &&
+                            selectedConfig != null &&
+                            CloudLocationGroup.keyFor(selectedConfig) ==
+                                group.countryCode;
+                        return CloudLocationTile(
+                          group: group,
+                          isConnectedHere: isConnectedHere,
+                          isTesting:
+                              uiState.testingLocationCode == group.countryCode,
+                          isBusy:
+                              uiState.testingLocationCode != null ||
+                              uiState.isAutoConnectingFastest,
+                          onTap:
+                              () => _connectToFastestInLocation(
+                                context,
+                                ref,
+                                group,
+                              ),
                         );
                       },
                     )

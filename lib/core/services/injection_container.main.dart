@@ -10,7 +10,27 @@ Future<void> init() async {
   await _ipInit();
   await _perAppProxyInit();
   await _usageQuotaInit();
+  await _cloudNodeInit();
   await _configEditorInit();
+}
+
+Future<void> _cloudNodeInit() async {
+  sl
+    ..registerLazySingleton(() => EnsureCloudNodeProfile(sl()))
+    ..registerLazySingleton(() => ReprovisionCloudNode(sl()))
+    ..registerLazySingleton(() => GetCachedCloudNodeProfile(sl()))
+    ..registerLazySingleton<CloudNodeRepo>(() => CloudNodeRepoImpl(sl(), sl()))
+    ..registerLazySingleton<CloudNodeRemoteDatasrc>(
+      () => CloudNodeRemoteDatasrcImpl(
+        sl<Client>(),
+        sl(),
+        databaseId: AppConfig.appwriteDatabaseId,
+        usersQuotaTableId: AppConfig.appwriteUsersQuotaTableId,
+      ),
+    )
+    ..registerLazySingleton<CloudNodeLocalDatasrc>(
+      () => CloudNodeLocalDatasrcImpl(sl()),
+    );
 }
 
 Future<void> _configEditorInit() async {
@@ -96,7 +116,7 @@ Future<void> _configsInit() async {
     ..registerLazySingleton(() => GetCachedConfigs(sl()))
     ..registerLazySingleton<ConfigsRepo>(() => ConfigsRepoImpl(sl()))
     ..registerLazySingleton<ConfigsRemoteDatasrc>(
-      () => ConfigsRemoteDatasrcImpl(sl(), sl(), sl()),
+      () => ConfigsRemoteDatasrcImpl(sl(), sl(), sl(), sl()),
     )
     ..registerLazySingleton(() => client)
     // Local (user-imported) nodes and subscriptions.
