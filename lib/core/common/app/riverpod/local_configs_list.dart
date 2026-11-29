@@ -409,6 +409,23 @@ class LocalConfigsList extends Notifier<List<Config>> {
   }
 }
 
+/// The Cloud Nodes location (country code) the user tapped, or null.
+///
+/// Tapping a location tile only sets this; the connection button then pings
+/// that location's nodes and connects the fastest one. Local nodes never
+/// touch it.
+final selectedCloudLocationProvider =
+    NotifierProvider<SelectedCloudLocationNotifier, String?>(
+      SelectedCloudLocationNotifier.new,
+    );
+
+class SelectedCloudLocationNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void select(String? code) => state = code;
+}
+
 final pingingNodeIdsProvider =
     NotifierProvider<PingingNodeIdsNotifier, Set<String>>(
       PingingNodeIdsNotifier.new,

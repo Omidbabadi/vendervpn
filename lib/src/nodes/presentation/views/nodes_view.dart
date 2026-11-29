@@ -519,80 +519,11 @@ class NodesView extends ConsumerWidget {
     }
   }
 
-  /// Tap-to-test & connect fastest node within a single [CloudLocationGroup].
-  ///
-  /// Runs parallel delay tests (2.5s timeout per node) across every node in
-  /// the group, picks the lowest positive delay, falls back to the first
-  /// node if every probe times out, then connects to the winner.
-  Future<void> _connectToFastestInLocation(
-    BuildContext context,
-    WidgetRef ref,
-    CloudLocationGroup group,
-  ) async {
-    final l10n = AppLocalizations.of(context)!;
-    final uiState = ref.read(nodesViewUiStateProvider);
-    if (uiState.testingLocationCode != null || uiState.isAutoConnectingFastest) {
-      return;
-    }
-
-    // Capture notifiers before any await gaps (same reasoning as
-    // _connectToFastestServer: the view can unmount mid-flight).
-    final uiNotifier = ref.read(nodesViewUiStateProvider.notifier);
-    final cloudConfigsNotifier = ref.read(currentConfigsListProvider.notifier);
-    final connAdapter = ref.read(connectionAdapterProvider.notifier);
-    final currentConfigNotifier = ref.read(currentConfigProvider.notifier);
-    final ping = ref.read(pingNodesProvider);
-
-    uiNotifier.setTestingLocationCode(group.countryCode);
-    try {
-      final results = await Future.wait(
-        group.nodes.map((node) async {
-          final delay = await ping
-              .single(node)
-              .timeout(
-                const Duration(milliseconds: 2500),
-                onTimeout: () => -1,
-              );
-          cloudConfigsNotifier.updateConfigPing(node.id, delay);
-          return (node: node, delay: delay);
-        }),
-      );
-
-      final reachable = results.where((r) => r.delay > 0).toList()
-        ..sort((a, b) => a.delay.compareTo(b.delay));
-      final winner =
-          reachable.isNotEmpty ? reachable.first.node : group.nodes.first;
-
-      uiNotifier.setTestingLocationCode(null);
-      if (!context.mounted) return;
-
-      final connectionState = ref.read(connectionAdapterProvider);
-      final isConnected = connectionState is ConnectionStateConnected;
-      final currentConfig = ref.read(currentConfigProvider);
-
-      if (isConnected && currentConfig?.id == winner.id) {
-        return;
-      }
-
-      if (isConnected) {
-        await connAdapter.stopConnection();
-        await Future.delayed(const Duration(milliseconds: 250));
-      }
-
-      await currentConfigNotifier.setCurrentConfig(winner);
-      await connAdapter.startConnection();
-    } catch (e) {
-      if (context.mounted) {
-        CoreUtils.showSnackBar(
-          context,
-          true,
-          title: l10n.error,
-          message: e.toString(),
-        );
-      }
-    } finally {
-      uiNotifier.setTestingLocationCode(null);
-    }
+  /// Tapping a [CloudLocationGroup] tile only selects that location. Pinging
+  /// and connecting happen when the user presses the orb / nav bar button.
+  void _selectLocation(WidgetRef ref, CloudLocationGroup group) {
+    HapticFeedback.selectionClick();
+    ref.read(selectedCloudLocationProvider.notifier).select(group.countryCode);
   }
 
   Future<void> _pingAllActiveTab(WidgetRef ref) async {
@@ -939,17 +870,15 @@ class NodesView extends ConsumerWidget {
                         return CloudLocationTile(
                           group: group,
                           isConnectedHere: isConnectedHere,
+                          isSelected:
+                              ref.watch(selectedCloudLocationProvider) ==
+                              group.countryCode,
                           isTesting:
                               uiState.testingLocationCode == group.countryCode,
                           isBusy:
                               uiState.testingLocationCode != null ||
                               uiState.isAutoConnectingFastest,
-                          onTap:
-                              () => _connectToFastestInLocation(
-                                context,
-                                ref,
-                                group,
-                              ),
+                          onTap: () => _selectLocation(ref, group),
                         );
                       },
                     )
