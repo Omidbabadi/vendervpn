@@ -437,6 +437,7 @@ class NodesViewUiState {
     this.subIntervalHours = 6,
     this.collapsedSubKeys = const <String>{},
     this.refreshingSubIds = const <String>{},
+    this.testingLocationCode,
   });
 
   final int selectedTab;
@@ -449,6 +450,10 @@ class NodesViewUiState {
   /// IDs of subscriptions currently being refreshed from their card.
   final Set<String> refreshingSubIds;
 
+  /// Country code of the Cloud Nodes location tile currently running its
+  /// tap-to-test/connect probe, if any.
+  final String? testingLocationCode;
+
   NodesViewUiState copyWith({
     int? selectedTab,
     bool? isImporting,
@@ -457,6 +462,8 @@ class NodesViewUiState {
     int? subIntervalHours,
     Set<String>? collapsedSubKeys,
     Set<String>? refreshingSubIds,
+    String? testingLocationCode,
+    bool clearTestingLocationCode = false,
   }) {
     return NodesViewUiState(
       selectedTab: selectedTab ?? this.selectedTab,
@@ -467,6 +474,10 @@ class NodesViewUiState {
       subIntervalHours: subIntervalHours ?? this.subIntervalHours,
       collapsedSubKeys: collapsedSubKeys ?? this.collapsedSubKeys,
       refreshingSubIds: refreshingSubIds ?? this.refreshingSubIds,
+      testingLocationCode:
+          clearTestingLocationCode
+              ? null
+              : testingLocationCode ?? this.testingLocationCode,
     );
   }
 }
@@ -487,6 +498,14 @@ class NodesViewUiStateNotifier extends Notifier<NodesViewUiState> {
       state = state.copyWith(isAutoConnectingFastest: value);
   void setSubIntervalHours(int hours) =>
       state = state.copyWith(subIntervalHours: hours);
+
+  /// Pass null to clear (no tile is being tested/connected right now).
+  void setTestingLocationCode(String? code) {
+    state =
+        code == null
+            ? state.copyWith(clearTestingLocationCode: true)
+            : state.copyWith(testingLocationCode: code);
+  }
 
   void setSubRefreshing(String id, bool value) {
     final next = {...state.refreshingSubIds};

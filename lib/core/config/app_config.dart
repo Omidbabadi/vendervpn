@@ -11,6 +11,12 @@ abstract final class AppConfig {
   static const appwriteProjectId = String.fromEnvironment(
     'APPWRITE_PROJECT_ID',
   );
+  static const appwriteDatabaseId = String.fromEnvironment(
+    'APPWRITE_DATABASE_ID',
+  );
+  static const appwriteUsersQuotaTableId = String.fromEnvironment(
+    'APPWRITE_USERS_QUOTA_TABLE_ID',
+  );
 
   /// Throws a [StateError] with setup instructions when a required value is
   /// missing, so a misconfigured build fails loudly at startup.
@@ -18,6 +24,8 @@ abstract final class AppConfig {
     final missing = [
       if (appwriteEndpoint.isEmpty) 'APPWRITE_ENDPOINT',
       if (appwriteProjectId.isEmpty) 'APPWRITE_PROJECT_ID',
+      if (appwriteDatabaseId.isEmpty) 'APPWRITE_DATABASE_ID',
+      if (appwriteUsersQuotaTableId.isEmpty) 'APPWRITE_USERS_QUOTA_TABLE_ID',
     ];
     if (missing.isNotEmpty) {
       throw StateError(

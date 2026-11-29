@@ -1,0 +1,18 @@
+{
+  "name": "quota-manager",
+  "version": "1.0.0",
+  "description": "VenderVPN: midnight quota reset + push broadcast, and the SSV reward-grant webhook stub (Appwrite, Node runtime).",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "bundle": "tar -czf /tmp/quota-manager-code.tar.gz package.json package-lock.json src"
+  },
+  "dependencies": {
+    "node-appwrite": "^32.1.0",
+    "undici": "^6.21.0"
+  }
+}

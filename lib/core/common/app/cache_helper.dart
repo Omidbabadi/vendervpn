@@ -46,6 +46,14 @@ class CacheHelper {
   /// Appwrite user ID whose session is already bound to this device.
   static const _quotaBoundUserId = 'quota_bound_user_id';
 
+  /// Last node-provisioning profile from `provision-or-fetch-node` /
+  /// `users_quota` (remainingBytes, totalBytes, v2rayLinks, configVersion).
+  static const _cloudNodeProfile = 'cloud_node_profile';
+
+  /// Appwrite user ID the cached [_cloudNodeProfile] belongs to, so a
+  /// reinstall (new anonymous user) doesn't reuse another user's profile.
+  static const _cloudNodeBoundUserId = 'cloud_node_bound_user_id';
+
   Map<String, dynamic>? get cloudQuotaSnapshot =>
       _readMap(_cloudQuotaSnapshot);
 
@@ -66,6 +74,22 @@ class CacheHelper {
       await _pref.remove(_quotaBoundUserId);
     } else {
       await _pref.setString(_quotaBoundUserId, userId);
+    }
+  }
+
+  Map<String, dynamic>? get cloudNodeProfile => _readMap(_cloudNodeProfile);
+
+  Future<void> cacheCloudNodeProfile(Map<String, dynamic> profile) async {
+    await _pref.setString(_cloudNodeProfile, json.encode(profile));
+  }
+
+  String? get cloudNodeBoundUserId => _pref.getString(_cloudNodeBoundUserId);
+
+  Future<void> cacheCloudNodeBoundUserId(String? userId) async {
+    if (userId == null) {
+      await _pref.remove(_cloudNodeBoundUserId);
+    } else {
+      await _pref.setString(_cloudNodeBoundUserId, userId);
     }
   }
 
