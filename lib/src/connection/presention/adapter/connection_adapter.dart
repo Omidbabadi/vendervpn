@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_config.dart';
+import 'package:vendervpn/core/common/app/riverpod/current_configs_list.dart';
+import 'package:vendervpn/core/common/app/riverpod/local_configs_list.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/vpn_service_state.dart';
 import 'package:vendervpn/core/common/entities/vpn_status.dart';
@@ -17,12 +19,14 @@ import 'package:vendervpn/src/connection/domain/usecase/connect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/disconnect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/get_service_state.dart';
 import 'package:vendervpn/src/connection/domain/usecase/initialize_v2ay.dart';
+import 'package:vendervpn/src/connection/domain/usecase/ping_nodes.dart';
 import 'package:vendervpn/src/connection/domain/usecase/request_permission.dart';
 import 'package:vendervpn/src/connection/domain/usecase/watch_vpn_status.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_error.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategies.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategy.dart';
 import 'package:vendervpn/src/ip/presention/adapter/ip_provider.dart';
+import 'package:vendervpn/src/nodes/presentation/models/cloud_location_group.dart';
 import 'package:vendervpn/src/per_app_proxy/presention/app/adpter/per_app_proxy_adapter.dart';
 
 export 'connection_error.dart';
@@ -207,11 +211,52 @@ class ConnectionAdapter extends _$ConnectionAdapter
     return vpnPermission.fold((_) => false, (_) => true);
   }
 
+  /// If the user tapped a Cloud Nodes location, ping that location's nodes and
+  /// select the fastest one, so the connection button connects it. Does
+  /// nothing for local nodes or when no location is chosen.
+  Future<void> _selectFastestInChosenLocation() async {
+    final code = ref.read(selectedCloudLocationProvider);
+    if (code == null) return;
+
+    // A local node is selected: never touch it.
+    final current = ref.read(currentConfigProvider);
+    if (current != null && !current.isCloud) return;
+
+    final group = ref
+        .read(currentConfigsListProvider)
+        .where((c) => c.isCloud && CloudLocationGroup.keyFor(c) == code)
+        .toList();
+    if (group.isEmpty) return;
+
+    final listNotifier = ref.read(currentConfigsListProvider.notifier);
+    final ping = sl<PingNodes>();
+    final results = await Future.wait(
+      group.map((node) async {
+        final delay = await ping
+            .single(node)
+            .timeout(const Duration(milliseconds: 2500), onTimeout: () => -1);
+        listNotifier.updateConfigPing(node.id, delay);
+        return (node: node, delay: delay);
+      }),
+    );
+    if (!ref.mounted) return;
+
+    final reachable = results.where((r) => r.delay > 0).toList()
+      ..sort((a, b) => a.delay.compareTo(b.delay));
+    final winner =
+        reachable.isNotEmpty
+            ? reachable.first.node.copyWith(ping: reachable.first.delay)
+            : group.first;
+    await ref.read(currentConfigProvider.notifier).setCurrentConfig(winner);
+  }
+
   /// Connects to the selected node.
   ///
   /// [watchRewardedAd]: today's free cloud data is used up and the user
   /// chose to watch a rewarded ad for the server's per-ad bonus.
   Future<void> startConnection({bool watchRewardedAd = false}) async {
+    await _selectFastestInChosenLocation();
+    if (!ref.mounted) return;
     final config = ref.read(currentConfigProvider);
     if (config == null) {
       appLog('Error: Config Not Found');

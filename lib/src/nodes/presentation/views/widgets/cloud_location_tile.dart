@@ -14,12 +14,17 @@ class CloudLocationTile extends StatelessWidget {
     super.key,
     required this.group,
     required this.isConnectedHere,
+    required this.isSelected,
     required this.isTesting,
     required this.isBusy,
     required this.onTap,
   });
 
   final CloudLocationGroup group;
+
+  /// The user tapped this location; the connection button will connect its
+  /// fastest node.
+  final bool isSelected;
 
   /// The active tunnel's node belongs to this location right now.
   final bool isConnectedHere;
@@ -51,10 +56,10 @@ class CloudLocationTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
             color:
-                isConnectedHere
+                (isConnectedHere || isSelected)
                     ? Colours.orbEmerald.withValues(alpha: 0.65)
                     : Colours.subtleBorder(context),
-            width: isConnectedHere ? 1.5 : 1.0,
+            width: (isConnectedHere || isSelected) ? 1.5 : 1.0,
           ),
           boxShadow: Colours.softCardShadow(context),
         ),
@@ -69,7 +74,7 @@ class CloudLocationTile extends StatelessWidget {
                 color: Colours.softChipBg(context),
                 border: Border.all(
                   color:
-                      isConnectedHere
+                      (isConnectedHere || isSelected)
                           ? Colours.orbEmerald
                           : Colours.subtleBorder(context),
                 ),
