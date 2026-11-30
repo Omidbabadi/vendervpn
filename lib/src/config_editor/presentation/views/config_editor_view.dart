@@ -466,6 +466,7 @@ class _TransportSection extends StatelessWidget {
         network == 'ws' ||
         network == 'h2' ||
         network == 'xhttp' ||
+        network == 'httpupgrade' ||
         (network == 'tcp' && draft.headerType == 'http');
     return EditorSection(
       title: 'Transport',
@@ -612,7 +613,16 @@ class _TlsSection extends StatelessWidget {
   }
 }
 
-const _networks = ['tcp', 'ws', 'grpc', 'h2', 'xhttp', 'kcp', 'quic'];
+const _networks = [
+  'tcp',
+  'ws',
+  'grpc',
+  'h2',
+  'xhttp',
+  'httpupgrade',
+  'kcp',
+  'quic',
+];
 const _tcpHeaders = ['none', 'http'];
 const _udpHeaders = [
   'none',

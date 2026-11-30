@@ -573,4 +573,77 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reward_error_failed =>
       'Couldn\'t add extra data. Check your connection and try again.';
+
+  @override
+  String get cdn_mode_sheet_title => 'Connection Scan Mode';
+
+  @override
+  String get aggressive_mode_badge => 'Aggressive';
+
+  @override
+  String get cdn_mode_sheet_subtitle =>
+      'Choose how hard this location is scanned for a clean IP';
+
+  @override
+  String get cdn_mode_normal_label => 'Normal';
+
+  @override
+  String get cdn_mode_normal_desc => 'Fast scan, good for routine connects';
+
+  @override
+  String get cdn_mode_aggressive_label => 'Aggressive';
+
+  @override
+  String get cdn_mode_aggressive_desc =>
+      'Deep 3-stage scan that also rejects throttled IPs';
+
+  @override
+  String get cdn_aggressive_badge => 'AGGRESSIVE';
+
+  @override
+  String get cdn_failure_prompt_message =>
+      'Having trouble connecting here? Try Aggressive mode for a deeper scan.';
+
+  @override
+  String get cdn_failure_prompt_action => 'Switch to Aggressive';
+
+  @override
+  String get logs_title => 'Engine logs';
+
+  @override
+  String get logs_subtitle => 'Xray core and tunnel output for troubleshooting';
+
+  @override
+  String get logs_live => 'Pause / resume live updates';
+
+  @override
+  String get logs_copy => 'Copy';
+
+  @override
+  String get logs_copied => 'Logs copied';
+
+  @override
+  String get logs_clear => 'Clear';
+
+  @override
+  String get logs_search_hint => 'Search logs';
+
+  @override
+  String get logs_filter_errors => 'Errors';
+
+  @override
+  String get logs_filter_warnings => 'Warnings';
+
+  @override
+  String get logs_filter_info => 'Info';
+
+  @override
+  String get logs_filter_other => 'Other';
+
+  @override
+  String get logs_empty =>
+      'No log lines yet. Connect to a node and they will appear here.';
+
+  @override
+  String get logs_android_only => 'Engine logs are only available on Android.';
 }

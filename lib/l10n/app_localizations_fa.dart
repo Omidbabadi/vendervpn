@@ -569,4 +569,78 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get reward_error_failed =>
       'افزودن حجم اضافه ممکن نشد. اتصال را بررسی کنید و دوباره تلاش کنید.';
+
+  @override
+  String get cdn_mode_sheet_title => 'حالت اسکن اتصال';
+
+  @override
+  String get aggressive_mode_badge => 'تهاجمی';
+
+  @override
+  String get cdn_mode_sheet_subtitle =>
+      'میزان دقت اسکن این مکان برای یافتن IP تمیز را انتخاب کنید';
+
+  @override
+  String get cdn_mode_normal_label => 'عادی';
+
+  @override
+  String get cdn_mode_normal_desc => 'اسکن سریع، مناسب برای اتصال معمول';
+
+  @override
+  String get cdn_mode_aggressive_label => 'تهاجمی';
+
+  @override
+  String get cdn_mode_aggressive_desc =>
+      'اسکن عمیق سه مرحلهای که IPهای محدودشده را نیز رد میکند';
+
+  @override
+  String get cdn_aggressive_badge => 'تهاجمی';
+
+  @override
+  String get cdn_failure_prompt_message =>
+      'در اتصال به این مکان مشکل دارید؟ حالت تهاجمی را برای اسکن عمیقتر امتحان کنید.';
+
+  @override
+  String get cdn_failure_prompt_action => 'تغییر به حالت تهاجمی';
+
+  @override
+  String get logs_title => 'لاگ‌های موتور';
+
+  @override
+  String get logs_subtitle => 'خروجی هسته Xray و تونل برای عیب‌یابی';
+
+  @override
+  String get logs_live => 'توقف / ادامه به‌روزرسانی زنده';
+
+  @override
+  String get logs_copy => 'کپی';
+
+  @override
+  String get logs_copied => 'لاگ‌ها کپی شد';
+
+  @override
+  String get logs_clear => 'پاک کردن';
+
+  @override
+  String get logs_search_hint => 'جستجو در لاگ‌ها';
+
+  @override
+  String get logs_filter_errors => 'خطاها';
+
+  @override
+  String get logs_filter_warnings => 'هشدارها';
+
+  @override
+  String get logs_filter_info => 'اطلاعات';
+
+  @override
+  String get logs_filter_other => 'سایر';
+
+  @override
+  String get logs_empty =>
+      'هنوز لاگی وجود ندارد. به یک نود وصل شوید تا اینجا نمایش داده شود.';
+
+  @override
+  String get logs_android_only =>
+      'لاگ‌های موتور فقط در اندروید در دسترس هستند.';
 }

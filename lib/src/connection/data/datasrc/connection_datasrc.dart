@@ -37,6 +37,16 @@ abstract class ConnectionDatasrc {
   /// Whether the native service is really running, or null if that can't be
   /// asked (older plugin build, unsupported platform).
   Future<VpnServiceState?> getServiceState();
+
+  /// The core's recent log lines, oldest first. Empty where the plugin has no
+  /// log support (iOS) or on any error.
+  Future<List<String>> getLogs();
+
+  /// Clears the core's log buffer. False where unsupported.
+  Future<bool> clearLogs();
+
+  /// The bundled Xray core's version string, or null if it can't be read.
+  Future<String?> getCoreVersion();
 }
 
 class ConnectionDatasrcImpl implements ConnectionDatasrc {
@@ -171,6 +181,37 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
     _status.value = V2RayStatus();
     await _v2ray.stopV2Ray();
     _status.value = V2RayStatus();
+  }
+
+  @override
+  Future<List<String>> getLogs() async {
+    try {
+      return await _v2ray.getLogs();
+    } catch (e, s) {
+      appLogStack(stackTrace: s, label: 'getLogs failed: $e');
+      return const [];
+    }
+  }
+
+  @override
+  Future<String?> getCoreVersion() async {
+    try {
+      final version = (await _v2ray.getCoreVersion()).trim();
+      return version.isEmpty ? null : version;
+    } catch (e, s) {
+      appLogStack(stackTrace: s, label: 'getCoreVersion failed: $e');
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> clearLogs() async {
+    try {
+      return await _v2ray.clearLogs();
+    } catch (e, s) {
+      appLogStack(stackTrace: s, label: 'clearLogs failed: $e');
+      return false;
+    }
   }
 
   @override

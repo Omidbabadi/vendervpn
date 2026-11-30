@@ -1,6 +1,7 @@
 import { Client, Query, TablesDB } from 'node-appwrite';
 
 import { loadConfig } from './config.js';
+import { buildClientLinkFromInbound } from './linkTemplate.js';
 import { XuiClient } from './xuiClient.js';
 
 /**
@@ -39,31 +40,73 @@ export default async ({ req, res, error, log }) => {
   try {
     const inbounds = await xui.listInbounds();
     const totalsByEmail = new Map();
+    // Which inbound ids each client (by email) is currently attached to.
+    const inboundIdsByEmail = new Map();
     for (const inbound of inbounds) {
       for (const stat of inbound.clientStats ?? []) {
         const prior = totalsByEmail.get(stat.email) ?? 0;
         totalsByEmail.set(stat.email, prior + Number(stat.up ?? 0) + Number(stat.down ?? 0));
+        if (!inboundIdsByEmail.has(stat.email)) inboundIdsByEmail.set(stat.email, new Set());
+        inboundIdsByEmail.get(stat.email).add(inbound.id);
       }
     }
+    const enabledInbounds = inbounds.filter((ib) => ib.enable === true);
+    const enabledIds = enabledInbounds.map((ib) => ib.id);
 
     const rows = await listAllUsersQuota(db, config);
     let updated = 0;
+    let attached = 0;
+    let linksRefreshed = 0;
     for (const row of rows) {
+      const data = {};
+
       const latestUsed = totalsByEmail.get(row.deviceHash);
-      if (latestUsed === undefined) continue; // no panel stats for this client yet
-      if (latestUsed === Number(row.usedBytes)) continue; // unchanged, skip the write
+      if (latestUsed !== undefined && latestUsed !== Number(row.usedBytes)) {
+        data.usedBytes = latestUsed;
+      }
+
+      // Inbound sync: only for clients the panel already knows about, and
+      // only when the panel has at least one enabled inbound (never wipe
+      // links because of an empty/failed listing).
+      if (enabledInbounds.length > 0 && row.clientUuid && inboundIdsByEmail.has(row.deviceHash)) {
+        const current = inboundIdsByEmail.get(row.deviceHash);
+        const missing = enabledIds.filter((id) => !current.has(id));
+        if (missing.length > 0) {
+          try {
+            await xui.attachClient(row.deviceHash, missing);
+            attached += 1;
+          } catch (e) {
+            error(`attach failed for ${row.$id}: ${e?.message ?? e}`);
+          }
+        }
+
+        const links = JSON.stringify(
+          enabledInbounds
+            .map((ib) => buildClientLinkFromInbound(ib, row.clientUuid, config.defaultHost))
+            .filter((link) => typeof link === 'string' && link.length > 0),
+        );
+        if (links !== '[]' && links !== row.v2rayLinks) {
+          data.v2rayLinks = links;
+          linksRefreshed += 1;
+        }
+      }
+
+      if (Object.keys(data).length === 0) continue; // nothing changed, skip the write
 
       await db.updateRow({
         databaseId: config.databaseId,
         tableId: config.usersQuotaTableId,
         rowId: row.$id,
-        data: { usedBytes: latestUsed },
+        data,
       });
       updated += 1;
     }
 
-    log(`sync-traffic-cron: ${updated}/${rows.length} rows changed`);
-    return res.json({ ok: true, checked: rows.length, updated }, 200);
+    log(
+      `sync-traffic-cron: ${updated}/${rows.length} rows changed ` +
+        `(attached=${attached}, linksRefreshed=${linksRefreshed})`,
+    );
+    return res.json({ ok: true, checked: rows.length, updated, attached, linksRefreshed }, 200);
   } catch (e) {
     error(`Unexpected: ${e?.stack ?? e}`);
     return res.json({ error: 'internal' }, 500);

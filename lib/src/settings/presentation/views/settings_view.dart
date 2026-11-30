@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:vendervpn/src/logs/presentation/app/adapter/core_version_provider.dart';
+import 'package:vendervpn/src/logs/presentation/views/logs_view.dart';
 import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_locale.dart';
 import 'package:vendervpn/core/common/app/riverpod/theme/current_theme.dart';
@@ -638,6 +641,73 @@ class SettingsView extends ConsumerWidget {
             const SizedBox(height: 18),
           ],
 
+          // ─── 4b. ENGINE LOGS ───
+          if (Platform.isAndroid) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(26),
+              onTap: () {
+                HapticFeedback.lightImpact();
+                context.push(LogsView.path);
+              },
+              child: Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: surfaceColor,
+                  borderRadius: BorderRadius.circular(26),
+                  border: Border.all(color: Colours.subtleBorder(context)),
+                  boxShadow: Colours.softCardShadow(context),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colours.pastelAmberBg,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.terminal_rounded,
+                        size: 18,
+                        color: Colours.pastelAmberFg,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.logs_title,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: textColor,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            l10n.logs_subtitle,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Colours.subtitleGrey,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: textColor.withValues(alpha: 0.65),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
+
           // ─── 5. BETA RELEASE FOOTER ───
           Center(
             child: Container(
@@ -687,6 +757,27 @@ class SettingsView extends ConsumerWidget {
                 ],
               ),
             ),
+          ),
+          ref.watch(coreVersionProvider).maybeWhen(
+            data: (v) {
+              final line = v?.split('\n').first.trim() ?? '';
+              if (line.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Xray $line',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colours.subtitleGrey,
+                  ),
+                ),
+              );
+            },
+            orElse: () => const SizedBox.shrink(),
           ),
         ],
       ),

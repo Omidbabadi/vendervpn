@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:vendervpn/core/extensions/context_ext.dart';
 import 'package:vendervpn/core/res/styles/colors.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 
 enum OrbMood { disconnected, connecting, connected, error }
 
@@ -39,6 +40,7 @@ class OrbFaceWidget extends StatefulWidget {
     this.onTap,
     this.showSatellites = true,
     this.heroTag = 'vender_orb_face_hero',
+    this.connectionMode = ConnectionMode.normal,
   });
 
   final OrbMood mood;
@@ -46,6 +48,11 @@ class OrbFaceWidget extends StatefulWidget {
   final VoidCallback? onTap;
   final bool showSatellites;
   final Object? heroTag;
+
+  /// Only used when [mood] is [OrbMood.connecting]: intensifies the orb's
+  /// effort expression (color/intensity only, never its wave geometry) when
+  /// the Multi-CDN Clean IP Scanner is running its Aggressive deep scan.
+  final ConnectionMode connectionMode;
 
   /// Remaining time in the 3-second strained connecting animation, if active.
   static Duration get remainingStrainDuration =>
@@ -383,6 +390,12 @@ class OrbFaceWidgetState extends State<OrbFaceWidget>
                 final strain = Curves.easeInOutCubic.transform(
                   _strainController.value.clamp(0.0, 1.0),
                 );
+                final isAggressive =
+                    widget.connectionMode == ConnectionMode.aggressive;
+                // Only intensifies the existing tremor/scale magnitude
+                // (Transform-level, not the painter's wave-path math) when
+                // the Aggressive 3-stage deep scan is running.
+                final aggressiveTremorBoost = isAggressive ? 1.6 : 1.0;
                 final happy = Curves.easeOutCubic.transform(
                   _happyController.value.clamp(0.0, 1.0),
                 );
@@ -411,17 +424,29 @@ class OrbFaceWidgetState extends State<OrbFaceWidget>
                 // High-frequency effort shiver & muscular compression while straining
                 final strainShiverX =
                     strain > 0.01
-                        ? math.sin(auraPhase * 28.0) * 3.2 * strain
+                        ? math.sin(auraPhase * 28.0 * aggressiveTremorBoost) *
+                            3.2 *
+                            strain *
+                            aggressiveTremorBoost
                         : 0.0;
                 final strainShiverY =
                     strain > 0.01
-                        ? math.cos(auraPhase * 23.0) * 2.0 * strain
+                        ? math.cos(auraPhase * 23.0 * aggressiveTremorBoost) *
+                            2.0 *
+                            strain *
+                            aggressiveTremorBoost
                         : 0.0;
                 final effortPulse = 0.5 + 0.5 * math.sin(auraPhase * 5.0);
                 final strainScaleX =
-                    1.0 + strain * (0.045 + 0.022 * effortPulse);
+                    1.0 +
+                    strain *
+                        (0.045 + 0.022 * effortPulse) *
+                        aggressiveTremorBoost;
                 final strainScaleY =
-                    1.0 - strain * (0.060 + 0.025 * effortPulse);
+                    1.0 -
+                    strain *
+                        (0.060 + 0.025 * effortPulse) *
+                        aggressiveTremorBoost;
 
                 final effectiveMood =
                     _isHoldingConnectingStrain
@@ -471,6 +496,7 @@ class OrbFaceWidgetState extends State<OrbFaceWidget>
                           wiggle: wiggle,
                           wiggleProgress: isWiggling ? t : 0.0,
                           isDark: isDark,
+                          isAggressive: isAggressive,
                         ),
                       ),
                     ),
@@ -502,9 +528,11 @@ class OrbFaceWidgetState extends State<OrbFaceWidget>
         final targetOrb = targetHero.child;
         OrbMood shuttleMood = widget.mood;
         bool shuttleSatellites = widget.showSatellites;
+        ConnectionMode shuttleConnectionMode = widget.connectionMode;
         if (targetOrb is OrbFaceWidget) {
           shuttleMood = targetOrb.mood;
           shuttleSatellites = targetOrb.showSatellites;
+          shuttleConnectionMode = targetOrb.connectionMode;
         }
         return Material(
           type: MaterialType.transparency,
@@ -512,6 +540,7 @@ class OrbFaceWidgetState extends State<OrbFaceWidget>
             mood: shuttleMood,
             size: widget.size,
             showSatellites: shuttleSatellites,
+            connectionMode: shuttleConnectionMode,
             heroTag: null,
           ),
         );
@@ -536,6 +565,7 @@ class _WavyAiTalkingSpherePainter extends CustomPainter {
     required this.wiggle,
     required this.wiggleProgress,
     required this.isDark,
+    required this.isAggressive,
   });
 
   final OrbMood mood;
@@ -551,6 +581,12 @@ class _WavyAiTalkingSpherePainter extends CustomPainter {
   final double wiggle;
   final double wiggleProgress;
   final bool isDark;
+
+  /// True only while [mood] is [OrbMood.connecting] and the Multi-CDN Clean
+  /// IP Scanner is running its Aggressive 3-stage deep scan. Intensifies the
+  /// orb's effort expression (wave phase velocity, harmonic amplitude,
+  /// tremor, and the strained color palette) — never its geometry.
+  final bool isAggressive;
 
   Color _multiStageLerp(Color a, Color b, Color c, double t) {
     final clamped = t.clamp(0.0, 1.0);
@@ -568,6 +604,10 @@ class _WavyAiTalkingSpherePainter extends CustomPainter {
     final v = shadowVolume; // 0.25 when disconnected -> 1.0 when connected
     final anger = angryFactor.clamp(0.0, 1.0);
     final strain = strainFactor.clamp(0.0, 1.0);
+    // Aggressive deep-scan strain intensifies phase velocity and harmonic
+    // amplitude on top of the normal strain-driven effort look, without
+    // touching wave-path geometry or the strain curve itself.
+    final aggressiveBoost = isAggressive ? strain : 0.0;
     final happy = (happyFactor * (1.0 - strain) * (1.0 - anger)).clamp(
       0.0,
       1.0,
@@ -576,14 +616,15 @@ class _WavyAiTalkingSpherePainter extends CustomPainter {
     // Dynamic AI speech envelope (syllable-like modulation, faster/agitated when angry or straining)
     final syllableEnvelope =
         0.55 +
-        0.28 * math.sin(auraPhase * (2.0 + strain * 2.0)) +
-        0.22 * math.cos(auraPhase * 5.0 - 0.7) +
-        0.15 * math.sin(auraPhase * 7.0 + 1.2);
+        0.28 * math.sin(auraPhase * (2.0 + strain * 2.0 + aggressiveBoost)) +
+        0.22 * math.cos(auraPhase * (5.0 + aggressiveBoost * 1.5) - 0.7) +
+        0.15 * math.sin(auraPhase * (7.0 + aggressiveBoost * 2.0) + 1.2);
     final voiceEnergy =
         (0.28 + 0.92 * v) * (0.58 + 0.48 * syllableEnvelope) +
         wiggle.abs() * 0.65 +
         anger * 0.22 +
-        strain * 0.32;
+        strain * 0.32 +
+        aggressiveBoost * 0.24;
 
     // Over 3 seconds of connecting strain, progressively turn the orb's color
     // from cool Violet/Magenta -> Hot Rose-Coral -> Flushed Fiery Crimson/Amber
@@ -606,17 +647,44 @@ class _WavyAiTalkingSpherePainter extends CustomPainter {
       strain,
     );
 
+    // Aggressive mode pushes the strained palette one step deeper into
+    // crimson/amber territory than Normal connecting ever reaches.
+    final deepPrimary =
+        isAggressive
+            ? Color.lerp(
+              strainedPrimary,
+              const Color(0xFFB3001B),
+              aggressiveBoost * 0.55,
+            )!
+            : strainedPrimary;
+    final deepSecondary =
+        isAggressive
+            ? Color.lerp(
+              strainedSecondary,
+              const Color(0xFFCC4B00),
+              aggressiveBoost * 0.55,
+            )!
+            : strainedSecondary;
+    final deepAccent =
+        isAggressive
+            ? Color.lerp(
+              strainedAccent,
+              const Color(0xFFFFA200),
+              aggressiveBoost * 0.55,
+            )!
+            : strainedAccent;
+
     final primaryColor =
         strain > 0.001
-            ? Color.lerp(basePrimary, strainedPrimary, strain)!
+            ? Color.lerp(basePrimary, deepPrimary, strain)!
             : basePrimary;
     final secondaryColor =
         strain > 0.001
-            ? Color.lerp(baseSecondary, strainedSecondary, strain)!
+            ? Color.lerp(baseSecondary, deepSecondary, strain)!
             : baseSecondary;
     final accentColor =
         strain > 0.001
-            ? Color.lerp(baseAccent, strainedAccent, strain)!
+            ? Color.lerp(baseAccent, deepAccent, strain)!
             : baseAccent;
 
     // 1. Deep Atmospheric AI Glow Halo
@@ -1577,7 +1645,8 @@ class _WavyAiTalkingSpherePainter extends CustomPainter {
       oldDelegate.happyFactor != happyFactor ||
       oldDelegate.wiggle != wiggle ||
       oldDelegate.wiggleProgress != wiggleProgress ||
-      oldDelegate.isDark != isDark;
+      oldDelegate.isDark != isDark ||
+      oldDelegate.isAggressive != isAggressive;
 }
 
 class _WavyLobeSpec {
