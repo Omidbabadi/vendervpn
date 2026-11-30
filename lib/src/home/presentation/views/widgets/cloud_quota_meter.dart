@@ -4,6 +4,7 @@ import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/core/utils/byte_format.dart';
 import 'package:vendervpn/core/widgets/quota_progress_bar.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
+import 'package:vendervpn/src/cloud_node/presention/adapter/cloud_node_adapter.dart';
 import 'package:vendervpn/src/home/presentation/views/widgets/cloud_quota_sheet.dart';
 import 'package:vendervpn/src/usage_quota/presention/adapter/usage_quota_adapter.dart';
 
@@ -16,26 +17,37 @@ class CloudQuotaMeter extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Usage and limit come from the panel-synced `users_quota` row (via the
+    // cloud-node profile). The old quota function is only used for the
+    // rewarded-ad bonus and for the bytes counted since the last refresh.
     final quota = ref.watch(usageQuotaProvider);
+    final profile = ref.watch(cloudNodeProvider);
     final l10n = AppLocalizations.of(context)!;
     final textColor = Colours.classicAdabtiveTextColor(context);
 
+    final isKnown = profile.isKnown;
+    final totalBytes = profile.totalBytes;
+    final remainingBytes =
+        (profile.remainingBytes - quota.pendingBytes).clamp(0, totalBytes);
+    final usedBytes = totalBytes - remainingBytes;
+    final isExhausted = isKnown && remainingBytes <= 0;
+
     final ratio =
-        !quota.isKnown
+        !isKnown
             ? 0.0
-            : quota.totalBytes == 0
+            : totalBytes == 0
             ? 1.0
-            : (quota.totalUsedBytes / quota.totalBytes).clamp(0.0, 1.0);
+            : (usedBytes / totalBytes).clamp(0.0, 1.0);
     final barColor =
-        quota.isExhausted
+        isExhausted
             ? Colours.orbCoral
             : ratio >= 0.8
             ? Colours.pastelAmberFg
             : Colours.orbViolet;
 
-    final used = formatBytes(quota.totalUsedBytes);
-    final limit = formatBytes(quota.totalBytes);
-    final left = formatBytes(quota.remainingBytes);
+    final used = formatBytes(usedBytes);
+    final limit = formatBytes(totalBytes);
+    final left = formatBytes(remainingBytes);
     final reward = formatBytes(quota.bonusPerAdBytes);
     final hasBonus = quota.bonusBytes > 0;
 
@@ -82,7 +94,7 @@ class CloudQuotaMeter extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  quota.isExhausted
+                  isExhausted
                       ? l10n.quota_meter_used_up
                       : hasBonus
                       ? l10n.quota_meter_left_with_bonus(left)
@@ -93,13 +105,13 @@ class CloudQuotaMeter extends ConsumerWidget {
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color:
-                        quota.isExhausted
+                        isExhausted
                             ? Colours.orbCoral
                             : Colours.subtitleGrey,
                   ),
                 ),
               ),
-              if (quota.isExhausted && quota.canEarnBonus)
+              if (isExhausted && quota.canEarnBonus)
                 GestureDetector(
                   onTap: () => CloudQuotaSheet.show(context),
                   child: Text(

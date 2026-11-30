@@ -25,4 +25,13 @@ abstract class ConnectionRepo {
 
   /// The real native service state, or null if it can't be asked.
   Future<VpnServiceState?> getServiceState();
+
+  /// The engine's recent log lines, oldest first (empty where unsupported).
+  Future<List<String>> getLogs();
+
+  /// Clears the engine's log buffer. False where unsupported.
+  Future<bool> clearLogs();
+
+  /// The bundled engine's version string, or null if it can't be read.
+  Future<String?> getCoreVersion();
 }

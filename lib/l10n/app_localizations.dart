@@ -1147,6 +1147,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t add extra data. Check your connection and try again.'**
   String get reward_error_failed;
+
+  /// No description provided for @cdn_mode_sheet_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection Scan Mode'**
+  String get cdn_mode_sheet_title;
+
+  /// No description provided for @aggressive_mode_badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Aggressive'**
+  String get aggressive_mode_badge;
+
+  /// No description provided for @cdn_mode_sheet_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how hard this location is scanned for a clean IP'**
+  String get cdn_mode_sheet_subtitle;
+
+  /// No description provided for @cdn_mode_normal_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get cdn_mode_normal_label;
+
+  /// No description provided for @cdn_mode_normal_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Fast scan, good for routine connects'**
+  String get cdn_mode_normal_desc;
+
+  /// No description provided for @cdn_mode_aggressive_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Aggressive'**
+  String get cdn_mode_aggressive_label;
+
+  /// No description provided for @cdn_mode_aggressive_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep 3-stage scan that also rejects throttled IPs'**
+  String get cdn_mode_aggressive_desc;
+
+  /// No description provided for @cdn_aggressive_badge.
+  ///
+  /// In en, this message translates to:
+  /// **'AGGRESSIVE'**
+  String get cdn_aggressive_badge;
+
+  /// No description provided for @cdn_failure_prompt_message.
+  ///
+  /// In en, this message translates to:
+  /// **'Having trouble connecting here? Try Aggressive mode for a deeper scan.'**
+  String get cdn_failure_prompt_message;
+
+  /// No description provided for @cdn_failure_prompt_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Aggressive'**
+  String get cdn_failure_prompt_action;
+
+  /// No description provided for @logs_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine logs'**
+  String get logs_title;
+
+  /// No description provided for @logs_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Xray core and tunnel output for troubleshooting'**
+  String get logs_subtitle;
+
+  /// No description provided for @logs_live.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause / resume live updates'**
+  String get logs_live;
+
+  /// No description provided for @logs_copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get logs_copy;
+
+  /// No description provided for @logs_copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Logs copied'**
+  String get logs_copied;
+
+  /// No description provided for @logs_clear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get logs_clear;
+
+  /// No description provided for @logs_search_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search logs'**
+  String get logs_search_hint;
+
+  /// No description provided for @logs_filter_errors.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors'**
+  String get logs_filter_errors;
+
+  /// No description provided for @logs_filter_warnings.
+  ///
+  /// In en, this message translates to:
+  /// **'Warnings'**
+  String get logs_filter_warnings;
+
+  /// No description provided for @logs_filter_info.
+  ///
+  /// In en, this message translates to:
+  /// **'Info'**
+  String get logs_filter_info;
+
+  /// No description provided for @logs_filter_other.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get logs_filter_other;
+
+  /// No description provided for @logs_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'No log lines yet. Connect to a node and they will appear here.'**
+  String get logs_empty;
+
+  /// No description provided for @logs_android_only.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine logs are only available on Android.'**
+  String get logs_android_only;
 }
 
 class _AppLocalizationsDelegate

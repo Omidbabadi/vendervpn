@@ -12,6 +12,35 @@ Future<void> init() async {
   await _usageQuotaInit();
   await _cloudNodeInit();
   await _configEditorInit();
+  await _cdnScannerInit();
+}
+
+Future<void> _cdnScannerInit() async {
+  sl
+    ..registerLazySingleton(() => const BundledCdnCidrSource())
+    ..registerLazySingleton<CdnCidrSource>(() => sl<BundledCdnCidrSource>())
+    ..registerLazySingleton(() => CdnProviderRegistry())
+    ..registerLazySingleton(() => const CdnConfigParser())
+    ..registerLazySingleton(() => const CdnCandidateProber())
+    ..registerLazySingleton(() => const CdnThroughputTester())
+    ..registerLazySingleton(() => CdnCandidatePlanner(sl()))
+    ..registerLazySingleton(() => CdnScannerEngine(sl(), sl(), sl()))
+    ..registerLazySingleton(() => CdnProbeDatasrc(sl(), sl(), sl<V2ray>()))
+    ..registerLazySingleton(() => CdnCacheDatasrc(sl()))
+    ..registerLazySingleton<CdnScannerRepo>(
+      () => CdnScannerRepoImpl(
+        sl(),
+        sl(),
+        sl(),
+        () async => (await sl<GetServiceState>().call())?.isRunning ?? false,
+        () async => sl<Disconnect>().call(),
+      ),
+    )
+    ..registerLazySingleton(() => ResolveCdnConfig(sl()))
+    ..registerLazySingleton(() => ResolveCdnLocation(sl()))
+    ..registerLazySingleton(() => ScanCdnIps(sl()))
+    ..registerLazySingleton(() => GetConnectionMode(sl()))
+    ..registerLazySingleton(() => SetConnectionMode(sl()));
 }
 
 Future<void> _cloudNodeInit() async {
@@ -155,6 +184,9 @@ Future<void> _v2rayInit() async {
     ..registerLazySingleton(() => InitializeV2ay(sl()))
     ..registerLazySingleton(() => WatchVpnStatus(sl()))
     ..registerLazySingleton(() => GetServiceState(sl()))
+    ..registerLazySingleton(() => GetEngineLogs(sl()))
+    ..registerLazySingleton(() => ClearEngineLogs(sl()))
+    ..registerLazySingleton(() => GetCoreVersion(sl()))
     ..registerLazySingleton(() => Ping(sl()))
     ..registerLazySingleton(() => PingNodes(sl()))
     ..registerLazySingleton(() => RequestPermission(sl()))

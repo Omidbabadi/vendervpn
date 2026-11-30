@@ -4,6 +4,7 @@ import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/src/config_editor/presentation/views/config_editor_view.dart';
 import 'package:vendervpn/src/dashboard/presention/views/dashboard_screen.dart';
 import 'package:vendervpn/src/home/presentation/views/home_view.dart';
+import 'package:vendervpn/src/logs/presentation/views/logs_view.dart';
 import 'package:vendervpn/src/nodes/presentation/views/nodes_view.dart';
 import 'package:vendervpn/src/settings/presentation/views/settings_view.dart';
 import 'package:vendervpn/src/splash_screen/presention/views/splash_screen.dart';

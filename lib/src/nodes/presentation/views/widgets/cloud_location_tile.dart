@@ -18,6 +18,9 @@ class CloudLocationTile extends StatelessWidget {
     required this.isTesting,
     required this.isBusy,
     required this.onTap,
+    this.onLongPress,
+    this.onTestPing,
+    this.isAggressiveMode = false,
   });
 
   final CloudLocationGroup group;
@@ -38,6 +41,18 @@ class CloudLocationTile extends StatelessWidget {
 
   final VoidCallback onTap;
 
+  /// Opens the Normal/Aggressive mode selector sheet. Only wired when
+  /// [CloudLocationGroup.hasCdnConfig] is true.
+  final VoidCallback? onLongPress;
+
+  /// Tapping the ping / network icon re-tests this location's nodes without
+  /// selecting the tile.
+  final VoidCallback? onTestPing;
+
+  /// Shows a small badge when Aggressive mode is active for this
+  /// CDN-capable location.
+  final bool isAggressiveMode;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -47,6 +62,7 @@ class CloudLocationTile extends StatelessWidget {
 
     return Bounceable(
       onTap: isBusy ? null : onTap,
+      onLongPress: isBusy ? null : onLongPress,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         margin: const EdgeInsets.only(bottom: 10),
@@ -167,10 +183,17 @@ class CloudLocationTile extends StatelessWidget {
                 ],
               )
             else
-              const Icon(
-                Icons.network_check_rounded,
-                size: 15,
-                color: Colours.subtitleGrey,
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: (isBusy || onTestPing == null) ? null : onTestPing,
+                child: const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Icon(
+                    Icons.network_check_rounded,
+                    size: 18,
+                    color: Colours.subtitleGrey,
+                  ),
+                ),
               ),
           ],
         ),
