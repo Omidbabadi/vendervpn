@@ -54,8 +54,24 @@ class CacheHelper {
   /// reinstall (new anonymous user) doesn't reuse another user's profile.
   static const _cloudNodeBoundUserId = 'cloud_node_bound_user_id';
 
-  Map<String, dynamic>? get cloudQuotaSnapshot =>
-      _readMap(_cloudQuotaSnapshot);
+  /// Winning IP per CDN provider from the Multi-CDN Clean IP Scanner
+  /// (`cdn_scanner`), keyed by provider id. Each entry carries its own
+  /// timestamp; the scanner enforces the 45-minute TTL.
+  static const _cdnBestIpPrefix = 'cdn_best_ip:';
+
+  /// IPs that passed the scanner's end-to-end test, per CDN provider id,
+  /// most recent first. Kept across the winner's TTL and across sessions.
+  static const _cdnGoodIpsPrefix = 'cdn_good_ips:';
+
+  /// Per-/24 pass/fail history on this network, per CDN provider id, so
+  /// scans stop sampling subnets the ISP keeps blocking.
+  static const _cdnSubnetHealthPrefix = 'cdn_subnet_health:';
+
+  /// The user's chosen [ConnectionMode] for the CDN Clean IP Scanner
+  /// (`normal` or `aggressive`), saved as its enum name.
+  static const _cdnConnectionMode = 'cdn_scanner_connection_mode';
+
+  Map<String, dynamic>? get cloudQuotaSnapshot => _readMap(_cloudQuotaSnapshot);
 
   Future<void> cacheCloudQuotaSnapshot(Map<String, dynamic> snapshot) async {
     await _pref.setString(_cloudQuotaSnapshot, json.encode(snapshot));
@@ -265,4 +281,34 @@ class CacheHelper {
 
   bool get proxyOnlyMode =>
       Platform.isIOS ? true : (_pref.getBool(_proxyOnlyModeKey) ?? false);
+
+  /// Raw cached-winner JSON for CDN provider [providerId], or null if none
+  /// is saved. The scanner decodes it and checks the TTL itself.
+  String? cdnBestIpJson(String providerId) =>
+      _pref.getString('$_cdnBestIpPrefix$providerId');
+
+  Future<void> cacheCdnBestIpJson(String providerId, String json) async {
+    await _pref.setString('$_cdnBestIpPrefix$providerId', json);
+  }
+
+  /// JSON list of known-good IP entries for [providerId], or null.
+  String? cdnGoodIpsJson(String providerId) =>
+      _pref.getString('$_cdnGoodIpsPrefix$providerId');
+
+  String? cdnSubnetHealthJson(String providerId) =>
+      _pref.getString('$_cdnSubnetHealthPrefix$providerId');
+
+  Future<void> cacheCdnSubnetHealthJson(String providerId, String json) async {
+    await _pref.setString('$_cdnSubnetHealthPrefix$providerId', json);
+  }
+
+  Future<void> cacheCdnGoodIpsJson(String providerId, String json) async {
+    await _pref.setString('$_cdnGoodIpsPrefix$providerId', json);
+  }
+
+  String? get cdnConnectionMode => _pref.getString(_cdnConnectionMode);
+
+  Future<void> cacheCdnConnectionMode(String modeName) async {
+    await _pref.setString(_cdnConnectionMode, modeName);
+  }
 }

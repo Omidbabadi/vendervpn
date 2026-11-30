@@ -15,6 +15,7 @@ import 'package:vendervpn/core/common/entities/vpn_status.dart';
 import 'package:vendervpn/core/common/singelton/core.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
+import 'package:vendervpn/core/utils/typedefs.dart';
 import 'package:vendervpn/src/connection/domain/usecase/connect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/disconnect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/get_service_state.dart';
@@ -23,6 +24,8 @@ import 'package:vendervpn/src/connection/domain/usecase/ping_nodes.dart';
 import 'package:vendervpn/src/connection/domain/usecase/request_permission.dart';
 import 'package:vendervpn/src/connection/domain/usecase/watch_vpn_status.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_error.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/usecases/get_connection_mode.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/usecases/resolve_cdn_location.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategies.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategy.dart';
 import 'package:vendervpn/src/ip/presention/adapter/ip_provider.dart';
@@ -50,6 +53,8 @@ class ConnectionAdapter extends _$ConnectionAdapter
     _requestPermission = sl<RequestPermission>();
     _initializeV2ay = sl<InitializeV2ay>();
     _getServiceState = sl<GetServiceState>();
+    _resolveCdnLocation = sl<ResolveCdnLocation>();
+    _getConnectionMode = sl<GetConnectionMode>();
     _strategies = ref.read(connectStrategiesProvider);
     _initializeV2ay.call();
 
@@ -77,6 +82,8 @@ class ConnectionAdapter extends _$ConnectionAdapter
   late InitializeV2ay _initializeV2ay;
   late GetServiceState _getServiceState;
   late ConnectStrategies _strategies;
+  late ResolveCdnLocation _resolveCdnLocation;
+  late GetConnectionMode _getConnectionMode;
   late ValueNotifier<VpnStatus> _status;
 
   /// The node-type steps of the current session, if there is one.
@@ -211,22 +218,38 @@ class ConnectionAdapter extends _$ConnectionAdapter
     return vpnPermission.fold((_) => false, (_) => true);
   }
 
-  /// If the user tapped a Cloud Nodes location, ping that location's nodes and
-  /// select the fastest one, so the connection button connects it. Does
-  /// nothing for local nodes or when no location is chosen.
-  Future<void> _selectFastestInChosenLocation() async {
+  /// If the user tapped a Cloud Nodes location, builds the ordered list of
+  /// nodes to try when connecting (best first). Returns an empty list when
+  /// no location applies (no location chosen, or a local node is selected),
+  /// in which case the current config is connected as-is.
+  ///
+  /// Flow: ping every node of the location, then hand them (reachable first,
+  /// fastest first) to the CDN checker. CDN-capable nodes get a scanned clean
+  /// IP and lead the list; the rest of the location follows as fallbacks.
+  /// With no CDN-capable node the list is simply ping-ordered.
+  Future<List<Config>> _buildLocationAttempts() async {
     final code = ref.read(selectedCloudLocationProvider);
-    if (code == null) return;
+    if (code == null) return const [];
 
-    // A local node is selected: never touch it.
+    // Only a cloud node that belongs to the chosen location may trigger the
+    // location flow. A Local/custom node (or a cloud node from another
+    // location, or no current node at all) connects exactly as selected:
+    // never resolve, scan or fall back to cloud nodes for it.
     final current = ref.read(currentConfigProvider);
-    if (current != null && !current.isCloud) return;
+    if (current == null ||
+        !current.isCloud ||
+        CloudLocationGroup.keyFor(current) != code) {
+      appLog('[Connect] location flow skipped: current node is not in '
+          'the selected location ($code)');
+      return const [];
+    }
 
+    // Strictly this location's cloud nodes, nothing else.
     final group = ref
         .read(currentConfigsListProvider)
         .where((c) => c.isCloud && CloudLocationGroup.keyFor(c) == code)
         .toList();
-    if (group.isEmpty) return;
+    if (group.isEmpty) return const [];
 
     final listNotifier = ref.read(currentConfigsListProvider.notifier);
     final ping = sl<PingNodes>();
@@ -236,18 +259,26 @@ class ConnectionAdapter extends _$ConnectionAdapter
             .single(node)
             .timeout(const Duration(milliseconds: 2500), onTimeout: () => -1);
         listNotifier.updateConfigPing(node.id, delay);
-        return (node: node, delay: delay);
+        return (node: node.copyWith(ping: delay), delay: delay);
       }),
     );
-    if (!ref.mounted) return;
+    if (!ref.mounted) return const [];
 
+    // Reachable nodes by ping, then unreachable ones last (still tried as a
+    // final resort: a direct ping can fail where a CDN route works).
     final reachable = results.where((r) => r.delay > 0).toList()
       ..sort((a, b) => a.delay.compareTo(b.delay));
-    final winner =
-        reachable.isNotEmpty
-            ? reachable.first.node.copyWith(ping: reachable.first.delay)
-            : group.first;
-    await ref.read(currentConfigProvider.notifier).setCurrentConfig(winner);
+    final unreachable = results.where((r) => r.delay <= 0).toList();
+    final ordered = [
+      ...reachable.map((r) => r.node),
+      ...unreachable.map((r) => r.node),
+    ];
+
+    final resolved = await _resolveCdnLocation.call(
+      ResolveCdnLocationParams(nodes: ordered, mode: _getConnectionMode.call()),
+    );
+    if (!ref.mounted) return const [];
+    return resolved.fold((_) => ordered, (list) => list);
   }
 
   /// Connects to the selected node.
@@ -255,11 +286,25 @@ class ConnectionAdapter extends _$ConnectionAdapter
   /// [watchRewardedAd]: today's free cloud data is used up and the user
   /// chose to watch a rewarded ad for the server's per-ad bonus.
   Future<void> startConnection({bool watchRewardedAd = false}) async {
-    await _selectFastestInChosenLocation();
+    // Show the connecting screen right away: the location ping/CDN scan and
+    // the quota check below can take several seconds.
+    state = const ConnectionStateConnecting();
+
+    // The location's nodes, best first: CDN-capable nodes (scanned clean IP)
+    // lead, the rest follow as fallbacks. Empty = just connect the current
+    // config (local node, or no location chosen).
+    final attempts = await _buildLocationAttempts();
     if (!ref.mounted) return;
+    if (attempts.isNotEmpty) {
+      await ref
+          .read(currentConfigProvider.notifier)
+          .setCurrentConfig(attempts.first);
+      if (!ref.mounted) return;
+    }
     final config = ref.read(currentConfigProvider);
     if (config == null) {
       appLog('Error: Config Not Found');
+      state = const ConnectionStateDisconnected();
       return;
     }
     final strategy = _strategies.forConfig(config);
@@ -268,6 +313,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
     if (!ref.mounted) return;
     switch (gate) {
       case ConnectGate.quotaExceeded:
+        state = const ConnectionStateDisconnected();
         showQuotaExceeded();
         return;
       case ConnectGate.quotaUnavailable:
@@ -284,12 +330,16 @@ class ConnectionAdapter extends _$ConnectionAdapter
     _active = strategy;
     _isWaitingForAd = false;
     state = const ConnectionStateConnecting();
+    appLog('[Connect] connecting: ${config.remark} (${config.source.name})');
 
     await _initializeV2ay.call();
+    appLog('[Connect] plugin initialized');
     if (!attempt.isLive) return;
     final proxyOnly = Platform.isIOS || ref.read(perAppProxyProvider).proxyOnly;
     if (!proxyOnly) {
+      appLog('[Connect] requesting VPN permission');
       final permitted = await requestPermission();
+      appLog('[Connect] VPN permission result: $permitted');
       if (!permitted || !attempt.isLive) {
         appLog('Error: VPN Permission Denied');
         if (ref.mounted) state = const ConnectionStateDisconnected();
@@ -298,38 +348,91 @@ class ConnectionAdapter extends _$ConnectionAdapter
     }
 
     if (ref.read(ipSessionProvider).beforeTun == null) {
-      await ref.read(ipSessionProvider.notifier).lookupBeforeTun();
+      appLog('[Connect] looking up real IP before tunnel');
+      // Display-only data: never let a slow or blocked lookup hold up the
+      // tunnel. It keeps running and fills in the IP if it finishes later.
+      await ref
+          .read(ipSessionProvider.notifier)
+          .lookupBeforeTun()
+          .timeout(const Duration(seconds: 3), onTimeout: () {});
+      appLog('[Connect] real IP lookup done (or skipped after 3s)');
       if (!attempt.isLive) return;
     }
 
     _isWaitingForAd = true;
+    appLog('[Connect] resolving per-app proxy list');
     final blockedApps =
         proxyOnly
             ? const <String>[]
             : await ref
                 .read(perAppProxyProvider.notifier)
                 .resolveBlockedAppsForVpn();
+    appLog('[Connect] blocked apps resolved: ${blockedApps.length}');
     if (!attempt.isLive) return;
 
-    final result = await _connect.call(
-      ConnectionsParams(
-        blockedApps: blockedApps,
-        bypassSubnets: [],
-        config: config.configjson,
-        proxyOnly: proxyOnly,
-        remark: config.remark,
-        trafficLimitBytes: strategy.trafficLimit(
-          watchRewardedAd: watchRewardedAd,
+    // Try the location's nodes in order; a failed connect (the plugin's
+    // pre-flight delay check or start error) moves on to the next node.
+    // A location-less connect has exactly one candidate: the current config.
+    final candidates = attempts.isNotEmpty ? attempts : [config];
+    Config connected = candidates.first;
+    Result<void>? lastResult;
+    for (final candidate in candidates) {
+      appLog('[Connect] starting core for ${candidate.remark}');
+      final result = await _connect.call(
+        ConnectionsParams(
+          blockedApps: blockedApps,
+          bypassSubnets: [],
+          config: candidate.configjson,
+          proxyOnly: proxyOnly,
+          remark: candidate.remark,
+          trafficLimitBytes: strategy.trafficLimit(
+            watchRewardedAd: watchRewardedAd,
+          ),
         ),
-      ),
-    );
-    if (!attempt.isLive) return;
-    if (attempt.abortedByUser) {
-      await stopConnection();
-      return;
+      );
+      appLog(
+        '[Connect] core start returned for ${candidate.remark}: '
+        '${result.isRight() ? 'ok' : 'failed'}',
+      );
+      if (!attempt.isLive) {
+        appLog(
+          '[Connect] attempt no longer live after core start '
+          '(mounted=${ref.mounted}, replaced=${!identical(attempt, _attempt)}); abandoning',
+        );
+        return;
+      }
+      if (attempt.abortedByUser) {
+        appLog('[Connect] aborted by user after core start');
+        await stopConnection();
+        return;
+      }
+      lastResult = result;
+      if (result.isRight()) {
+        // The plugin's start call returns before the core is known to be
+        // up. With fallbacks available, confirm the service really runs
+        // before settling on this node; the last node is accepted as-is.
+        final isLast = identical(candidate, candidates.last);
+        if (isLast || await _serviceIsUp()) {
+          if (!attempt.isLive) return;
+          connected = candidate;
+          break;
+        }
+        if (!attempt.isLive) return;
+        appLog('Service not running for ${candidate.remark}, trying next node');
+        await _stopQuietly();
+        continue;
+      }
+      appLog('Connect failed for ${candidate.remark}, trying next node');
     }
 
-    await result.fold(
+    // The node that actually connected becomes the current config, so the UI
+    // and the session metadata match what is running.
+    if (connected.id != config.id && ref.mounted) {
+      await ref.read(currentConfigProvider.notifier).setCurrentConfig(connected);
+      if (!attempt.isLive) return;
+    }
+
+    await lastResult!.fold(
       (failure) async {
         _isWaitingForAd = false;
         state = ConnectionStateError(
@@ -337,8 +440,29 @@ class ConnectionAdapter extends _$ConnectionAdapter
           detail: failure.message,
         );
       },
-      (_) => _finishConnect(attempt, strategy, config, watchRewardedAd),
+      (_) => _finishConnect(attempt, strategy, connected, watchRewardedAd),
     );
+  }
+
+  /// Polls the plugin until its service reports running, for up to ~4 s.
+  /// Null (can't tell) counts as up, so a plugin without service-state
+  /// support never rejects a node.
+  Future<bool> _serviceIsUp() async {
+    for (var i = 0; i < 8; i++) {
+      final service = await serviceState();
+      if (service == null || service.isRunning) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    return false;
+  }
+
+  /// Stops the core between fallback attempts without touching UI state.
+  Future<void> _stopQuietly() async {
+    try {
+      await _disconnect.call();
+    } catch (e) {
+      appLog('Quiet stop failed: $e');
+    }
   }
 
   /// The tunnel is up: run the strategy's ad step, then go connected.
@@ -348,6 +472,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
     Config config,
     bool watchRewardedAd,
   ) async {
+    appLog('[Connect] finishing connect for ${config.remark}');
     unawaited(ref.read(ipSessionProvider.notifier).lookupAfterTun(config));
 
     // Ads are only requested here, after the tunnel is up.
@@ -355,7 +480,11 @@ class ConnectionAdapter extends _$ConnectionAdapter
       attempt,
       watchRewardedAd: watchRewardedAd,
     );
-    if (!attempt.isLive) return;
+    appLog('[Connect] ad step passed=${adStep.passed}');
+    if (!attempt.isLive) {
+      appLog('[Connect] attempt no longer live after ad step; abandoning');
+      return;
+    }
     _isWaitingForAd = false;
     attempt.adShowingFullScreen = false;
 
@@ -382,6 +511,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
     }
 
     state = ConnectionStateConnected(status, config);
+    appLog('[Connect] state -> connected: ${config.remark}');
     await _cacheHelper.cacheVpnState('CONNECTED');
     if (!attempt.isLive) return;
     strategy.onConnected(this);

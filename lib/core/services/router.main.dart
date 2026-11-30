@@ -72,6 +72,12 @@ final router = GoRouter(
         return ConfigEditorView(config: state.extra as Config?);
       },
     ),
+    GoRoute(
+      path: LogsView.path,
+      builder: (_, _) {
+        return const LogsView();
+      },
+    ),
     ShellRoute(
       pageBuilder: (context, state, child) {
         return _buildOrbMoodTransitionPage(

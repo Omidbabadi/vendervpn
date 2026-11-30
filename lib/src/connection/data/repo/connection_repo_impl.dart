@@ -81,4 +81,13 @@ class ConnectionRepoImpl implements ConnectionRepo {
 
   @override
   Future<VpnServiceState?> getServiceState() => _datasrc.getServiceState();
+
+  @override
+  Future<List<String>> getLogs() => _datasrc.getLogs();
+
+  @override
+  Future<bool> clearLogs() => _datasrc.clearLogs();
+
+  @override
+  Future<String?> getCoreVersion() => _datasrc.getCoreVersion();
 }

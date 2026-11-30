@@ -6,6 +6,7 @@ import 'package:vendervpn/core/widgets/orb_face_widget.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/home/presentation/views/widgets/cloud_quota_sheet.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
 
 class ConnectionButton extends ConsumerWidget {
   const ConnectionButton({super.key});
@@ -32,6 +33,7 @@ class ConnectionButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final adapter = ref.watch(connectionAdapterProvider.notifier);
     final connectionState = ref.watch(connectionAdapterProvider);
+    final connectionMode = ref.watch(connectionModeProvider);
 
     // Cloud free data used up (on connect or mid-session): offer the ad.
     ref.listen(connectionAdapterProvider, (previous, next) {
@@ -65,6 +67,7 @@ class ConnectionButton extends ConsumerWidget {
           mood: mood,
           size: 224,
           showSatellites: true,
+          connectionMode: connectionMode,
           onTap: () => _toggleTunnel(adapter, isConnected, isConnecting),
         ),
         const SizedBox(height: 14),

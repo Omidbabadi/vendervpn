@@ -9,6 +9,8 @@ import 'package:vendervpn/core/widgets/dot_matrix_text.dart';
 import 'package:vendervpn/core/widgets/orb_face_widget.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/ip/presention/adapter/ip_provider.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 
 import '../../../../core/common/app/riverpod/theme/current_theme.dart';
 import '../../../../core/res/styles/colors.dart';
@@ -46,6 +48,24 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
       vsync: this,
       duration: const Duration(milliseconds: 2000),
     )..repeat();
+    // The adapter can reach Connected before this screen's listener is
+    // active (a local node connects fast), and ref.listen only sees later
+    // changes. Sync once from the real state after the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncWithConnectionState();
+    });
+  }
+
+  /// Brings the shown status in line with the adapter's current state.
+  void _syncWithConnectionState() {
+    final current = ref.read(connectionAdapterProvider);
+    if (current is ConnectionStateConnected &&
+        _statusNotifier.value.status != Status.success) {
+      final l10n = AppLocalizations.of(context)!;
+      _statusNotifier.value = StatusUtils(l10n.succesful, Status.success)
+        ..showBackButton = true;
+    }
   }
 
   @override
@@ -81,6 +101,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
     ref.watch(currentThemeProvider);
     final connectedConfig = ref.watch(currentConfigProvider);
     final ipSession = ref.watch(ipSessionProvider);
+    final connectionMode = ref.watch(connectionModeProvider);
 
     final scaffoldBg = Colours.scaffoldBg(context);
     final surfaceColor = Colours.cardSurface(context);
@@ -256,6 +277,33 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                                     color: textColor.withValues(alpha: 0.8),
                                   ),
                                 ),
+                                if (isConnecting &&
+                                    connectionMode ==
+                                        ConnectionMode.aggressive) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colours.orbRose.withValues(
+                                        alpha: 0.16,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        999,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      l10n.aggressive_mode_badge,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colours.orbRose,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -386,6 +434,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                             mood: mood,
                             size: 210,
                             showSatellites: true,
+                            connectionMode: connectionMode,
                           ),
                         ),
                       ),

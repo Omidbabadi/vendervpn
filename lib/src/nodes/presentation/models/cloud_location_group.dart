@@ -1,5 +1,7 @@
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/utils/country_names.dart';
+import 'package:vendervpn/core/services/injection_container.dart';
+import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
 
 /// Presentation-only grouping of Cloud Nodes (`NodeSource.cloudTag`
 /// [Config]s) by country, for the Cloud Nodes tab. Built purely in the UI
@@ -30,6 +32,11 @@ class CloudLocationGroup {
   final int? bestPingMs;
 
   bool get isOther => countryCode == 'OTHER';
+
+  /// Whether any node in this location is CDN-capable, i.e. eligible for
+  /// the Multi-CDN Clean IP Scanner. Drives the long-press mode selector
+  /// and the Aggressive-mode badge on [CloudLocationTile].
+  bool get hasCdnConfig => nodes.any(sl<CdnProbeDatasrc>().isCdnCapable);
 
   /// The grouping key a single [config] belongs to, matching the key used
   /// by [groupByCountry].

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:toastification/toastification.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_config.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_configs_list.dart';
 import 'package:vendervpn/core/common/app/riverpod/local_configs_list.dart';
@@ -20,6 +21,10 @@ import 'package:vendervpn/src/nodes/presentation/views/widgets/qr_scanner_sheet.
 import 'package:vendervpn/src/nodes/presentation/views/widgets/tab_pill_button.dart';
 import 'package:vendervpn/src/nodes/presentation/models/cloud_location_group.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/cloud_location_tile.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
+import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
+import 'package:vendervpn/core/services/injection_container.dart';
 
 class NodesView extends ConsumerWidget {
   const NodesView({super.key});
@@ -521,9 +526,155 @@ class NodesView extends ConsumerWidget {
 
   /// Tapping a [CloudLocationGroup] tile only selects that location. Pinging
   /// and connecting happen when the user presses the orb / nav bar button.
-  void _selectLocation(WidgetRef ref, CloudLocationGroup group) {
+  ///
+  /// It also makes the location's best known node the current config, so a
+  /// previously selected Local node is replaced (exactly like tapping a node
+  /// tile). The connect button re-probes the location and may swap in a
+  /// faster node.
+  Future<void> _selectLocation(WidgetRef ref, CloudLocationGroup group) async {
     HapticFeedback.selectionClick();
+    if (group.nodes.isEmpty) return;
+
+    final best = [...group.nodes]..sort((a, b) {
+      final pa = (a.ping ?? -1) > 0 ? a.ping! : 1 << 30;
+      final pb = (b.ping ?? -1) > 0 ? b.ping! : 1 << 30;
+      return pa.compareTo(pb);
+    });
+
+    // setCurrentConfig clears the location highlight for non-cloud nodes and
+    // leaves it alone for cloud ones, so select the location afterwards.
+    await ref.read(currentConfigProvider.notifier).setCurrentConfig(best.first);
     ref.read(selectedCloudLocationProvider.notifier).select(group.countryCode);
+  }
+
+  /// Network icon on a [CloudLocationTile]: re-pings this location's nodes
+  /// to refresh the shown latency, without selecting or connecting.
+  Future<void> _testLocationPing(WidgetRef ref, CloudLocationGroup group) async {
+    final uiNotifier = ref.read(nodesViewUiStateProvider.notifier);
+    final uiState = ref.read(nodesViewUiStateProvider);
+    if (uiState.testingLocationCode != null || uiState.isAutoConnectingFastest) {
+      return;
+    }
+    HapticFeedback.selectionClick();
+    final listNotifier = ref.read(currentConfigsListProvider.notifier);
+    final ping = ref.read(pingNodesProvider);
+    uiNotifier.setTestingLocationCode(group.countryCode);
+    try {
+      await ping(group.nodes, onResult: listNotifier.updateConfigPing);
+    } finally {
+      uiNotifier.setTestingLocationCode(null);
+    }
+  }
+
+  /// Long-press on a CDN-capable [CloudLocationTile]: lets the user switch
+  /// between Normal (fast scan) and Aggressive (deep 3-stage anti-throttling
+  /// scan) for this location's Multi-CDN Clean IP Scanner.
+  void _showModeSelector(BuildContext context, WidgetRef ref) {
+    HapticFeedback.selectionClick();
+    final l10n = AppLocalizations.of(context)!;
+    final textColor = Colours.classicAdabtiveTextColor(context);
+
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return Consumer(
+          builder: (sheetContext, sheetRef, _) {
+            final mode = sheetRef.watch(connectionModeProvider);
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.cdn_mode_sheet_title,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: textColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      l10n.cdn_mode_sheet_subtitle,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Colours.subtitleGrey,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _ModeOptionTile(
+                      icon: Icons.bolt_rounded,
+                      label: l10n.cdn_mode_normal_label,
+                      description: l10n.cdn_mode_normal_desc,
+                      selected: mode == ConnectionMode.normal,
+                      activeColor: Colours.orbEmerald,
+                      onTap: () {
+                        sheetRef
+                            .read(connectionModeProvider.notifier)
+                            .setMode(ConnectionMode.normal);
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    _ModeOptionTile(
+                      icon: Icons.security_rounded,
+                      label: l10n.cdn_mode_aggressive_label,
+                      description: l10n.cdn_mode_aggressive_desc,
+                      selected: mode == ConnectionMode.aggressive,
+                      activeColor: Colours.orbRose,
+                      onTap: () {
+                        sheetRef
+                            .read(connectionModeProvider.notifier)
+                            .setMode(ConnectionMode.aggressive);
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// After 2 consecutive failed connects to a CDN-capable location while in
+  /// Normal mode, offer to switch to Aggressive and immediately retry.
+  void _showAggressiveModePrompt(
+    BuildContext context,
+    WidgetRef ref,
+    String locationCode,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    toastification.show(
+      context: context,
+      title: Text(l10n.cdn_mode_aggressive_label),
+      description: Text(
+        '${l10n.cdn_failure_prompt_message} ${l10n.cdn_failure_prompt_action} ›',
+      ),
+      type: ToastificationType.info,
+      style: ToastificationStyle.fillColored,
+      alignment: Alignment.topCenter,
+      autoCloseDuration: const Duration(seconds: 6),
+      borderRadius: BorderRadius.circular(12),
+      showProgressBar: true,
+      dragToClose: true,
+      onHoverMouseCursor: SystemMouseCursors.click,
+      callbacks: ToastificationCallbacks(
+        onTap: (_) {
+          ref
+              .read(connectionModeProvider.notifier)
+              .setMode(ConnectionMode.aggressive);
+          ref.read(cdnFailureTrackerProvider.notifier).reset();
+          ref.read(connectionAdapterProvider.notifier).startConnection();
+        },
+      ),
+    );
   }
 
   Future<void> _pingAllActiveTab(WidgetRef ref) async {
@@ -570,6 +721,29 @@ class NodesView extends ConsumerWidget {
     final connectionState = ref.watch(connectionAdapterProvider);
     final isConnected = connectionState is ConnectionStateConnected;
     final selectedConfig = ref.watch(currentConfigProvider);
+
+    // Track consecutive failures on a CDN-capable Cloud location while in
+    // Normal mode, and suggest switching to Aggressive after 2 in a row.
+    ref.listen(connectionAdapterProvider, (previous, next) {
+      final config = ref.read(currentConfigProvider);
+      if (config == null || !config.isCloud) return;
+      final locationCode = CloudLocationGroup.keyFor(config);
+      final hasCdn = sl<CdnProbeDatasrc>().isCdnCapable(config);
+      if (!hasCdn) return;
+
+      final failureNotifier = ref.read(cdnFailureTrackerProvider.notifier);
+      if (next is ConnectionStateError) {
+        final mode = ref.read(connectionModeProvider);
+        if (mode != ConnectionMode.normal) return;
+        failureNotifier.recordFailure(locationCode);
+        final count = ref.read(cdnFailureTrackerProvider).count;
+        if (count >= 2 && context.mounted) {
+          _showAggressiveModePrompt(context, ref, locationCode);
+        }
+      } else if (next is ConnectionStateConnected) {
+        failureNotifier.reset();
+      }
+    });
 
     Config? fastestCloudNode;
     var minPing = 999999;
@@ -870,15 +1044,36 @@ class NodesView extends ConsumerWidget {
                         return CloudLocationTile(
                           group: group,
                           isConnectedHere: isConnectedHere,
-                          isSelected:
-                              ref.watch(selectedCloudLocationProvider) ==
-                              group.countryCode,
+                          isSelected: () {
+                            final tapped = ref.watch(
+                              selectedCloudLocationProvider,
+                            );
+                            if (tapped != null) {
+                              return tapped == group.countryCode;
+                            }
+                            // Nothing tapped this session (e.g. after a
+                            // restart): fall back to the restored cloud
+                            // config's own location.
+                            return selectedConfig != null &&
+                                selectedConfig.isCloud &&
+                                CloudLocationGroup.keyFor(selectedConfig) ==
+                                    group.countryCode;
+                          }(),
                           isTesting:
                               uiState.testingLocationCode == group.countryCode,
                           isBusy:
                               uiState.testingLocationCode != null ||
                               uiState.isAutoConnectingFastest,
                           onTap: () => _selectLocation(ref, group),
+                          onTestPing: () => _testLocationPing(ref, group),
+                          onLongPress:
+                              group.hasCdnConfig
+                                  ? () => _showModeSelector(context, ref)
+                                  : null,
+                          isAggressiveMode:
+                              group.hasCdnConfig &&
+                              ref.watch(connectionModeProvider) ==
+                                  ConnectionMode.aggressive,
                         );
                       },
                     )
@@ -890,6 +1085,83 @@ class NodesView extends ConsumerWidget {
                     ),
           ),
         ],
+      ),
+    );
+  }
+}
+class _ModeOptionTile extends StatelessWidget {
+  const _ModeOptionTile({
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.selected,
+    required this.onTap,
+    required this.activeColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final String description;
+  final bool selected;
+  final VoidCallback onTap;
+  final Color activeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = Colours.classicAdabtiveTextColor(context);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colours.cardSurface(context),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? activeColor.withValues(alpha: 0.7) : Colours.subtleBorder(context),
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: activeColor.withValues(alpha: 0.14),
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, size: 17, color: activeColor),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    description,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: Colours.subtitleGrey,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded, size: 18, color: activeColor),
+          ],
+        ),
       ),
     );
   }
