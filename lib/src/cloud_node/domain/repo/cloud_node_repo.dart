@@ -16,4 +16,8 @@ abstract class CloudNodeRepo {
   /// Forces a fresh call to `provision-or-fetch-node` (e.g. the cached
   /// `configVersion` is known to be stale).
   ResultFuture<CloudNodeProfile> reprovision();
+
+  /// TEMPORARY test grant of the rewarded-ad bonus (no ad verification),
+  /// via `quota-manager`.
+  ResultFuture<CloudNodeProfile> addTestRewardBonus();
 }

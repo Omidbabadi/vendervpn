@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vendervpn/core/common/entities/node_source.dart';
-import 'package:vendervpn/core/common/entities/quota_entity.dart';
 import 'package:vendervpn/core/common/entities/vpn_service_state.dart';
 import 'package:vendervpn/core/common/entities/vpn_status.dart';
 import 'package:vendervpn/src/admob/domain/usecase/load_interstitial_ad.dart';
 import 'package:vendervpn/src/admob/domain/usecase/show_interstitial_ad.dart';
 import 'package:vendervpn/src/admob/presention/app/adapter/admob_adapter.dart';
+import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/presention/adapter/cloud_node_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_error.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategy.dart';
 import 'package:vendervpn/src/usage_quota/domain/repo/cloud_session_meter.dart';
-import 'package:vendervpn/src/usage_quota/presention/adapter/usage_quota_adapter.dart';
 
 /// Cloud nodes: gated by today's quota, followed by an ad once the tunnel is
 /// up, and metered while connected.
@@ -23,10 +23,12 @@ class CloudConnectStrategy implements ConnectStrategy {
 
   /// The connection being metered, while tracking.
   ConnectionHost? _host;
-  bool _flushOnStopped = false;
 
-  UsageQuotaAdapter get _quota => _ref.read(usageQuotaProvider.notifier);
-  QuotaEntity get _quotaState => _ref.read(usageQuotaProvider);
+  static const _freshFor = Duration(minutes: 2);
+  static const _connectCheckTimeout = Duration(seconds: 8);
+
+  CloudNodeAdapter get _cloudNode => _ref.read(cloudNodeProvider.notifier);
+  CloudNodeProfile get _cloudProfile => _ref.read(cloudNodeProvider);
 
   @override
   NodeSource get source => NodeSource.cloud;
@@ -34,36 +36,49 @@ class CloudConnectStrategy implements ConnectStrategy {
   @override
   Future<ConnectGate> beforeConnect({required bool watchRewardedAd}) async {
     if (watchRewardedAd) {
-      // The server's MAX_BONUSES_PER_DAY is reached: an ad would add nothing.
-      return _quotaState.canEarnBonus
-          ? ConnectGate.allowed
-          : ConnectGate.quotaExceeded;
+      // Always offered; `quota-manager` is the one that enforces the daily
+      // cap and rejects the grant once it's reached.
+      return ConnectGate.allowed;
     }
-    // Over today's limit: don't connect, let the UI offer the rewarded ad.
-    // The server decides; with no answer and no snapshot from today we can't
-    // know the limit, so the connection is blocked.
-    return switch (await _quota.checkBeforeConnect()) {
-      QuotaGate.allowed => ConnectGate.allowed,
-      QuotaGate.exceeded => ConnectGate.quotaExceeded,
-      QuotaGate.unavailable => ConnectGate.quotaUnavailable,
-    };
+    // Single source of truth: `provision-or-fetch-node` / `users_quota`.
+    // Uses a recent snapshot if fresh, otherwise refreshes from Appwrite.
+    var profile = _cloudProfile;
+    final fetchedAt = profile.fetchedAt;
+    final isFresh =
+        profile.isKnown &&
+        fetchedAt != null &&
+        DateTime.now().difference(fetchedAt) < _freshFor;
+    if (!isFresh) {
+      final loaded = await _cloudNode.refresh().timeout(
+        _connectCheckTimeout,
+        onTimeout: () => false,
+      );
+      if (!_ref.mounted) return ConnectGate.quotaUnavailable;
+      profile = _cloudProfile;
+      if (!loaded && !profile.isKnown) {
+        return ConnectGate.quotaUnavailable;
+      }
+    }
+    return profile.remainingBytes <= 0
+        ? ConnectGate.quotaExceeded
+        : ConnectGate.allowed;
   }
 
   /// A backstop for the Dart-side check, which can't run while the app is
   /// suspended or killed.
   ///
   /// With [watchRewardedAd] the quota is used up when we connect and the
-  /// bonus is only added once the ad finishes (or the tunnel is torn down),
-  /// so the limit already includes that bonus.
+  /// bonus is only added once the ad finishes (or the tunnel is torn down).
+  /// Since the bonus amount isn't known client-side ahead of the grant, this
+  /// just lets the plugin run a little past zero; the real cutoff is
+  /// `_cloudProfile.isExhausted` checked after every traffic tick.
   @override
   int trafficLimit({required bool watchRewardedAd}) {
-    final quota = _quotaState;
-    final remaining =
-        watchRewardedAd
-            ? quota.withRewardBonus().remainingBytes
-            : quota.remainingBytes;
+    final profile = _cloudProfile;
+    final baseRemaining =
+        profile.isKnown ? profile.remainingBytes.clamp(0, profile.totalBytes) : 0;
     // 0 means "no limit" to the plugin, so never pass it for a cloud node.
-    return remaining > 0 ? remaining : 1;
+    return baseRemaining > 0 ? baseRemaining : 1;
   }
 
   /// Normally an interstitial. With [watchRewardedAd] (today's free data is
@@ -106,25 +121,20 @@ class CloudConnectStrategy implements ConnectStrategy {
 
   /// Report counted usage before the OS may suspend or kill the app.
   @override
-  void onAppLeaving() {
-    if (_meter.isTracking) unawaited(_quota.flush());
-  }
+  void onAppLeaving() {}
 
   @override
   Future<bool> beforeUserDisconnect({required bool connected}) async => true;
 
   @override
   void onStopping() {
-    _flushOnStopped = _flushOnStopped || _meter.isTracking;
     _stopTracking();
   }
 
   /// Sends the session's last counted bytes now that the tunnel is down.
   @override
   void onStopped() {
-    if (!_flushOnStopped) return;
-    _flushOnStopped = false;
-    unawaited(_quota.flush());
+    unawaited(_cloudNode.refresh());
   }
 
   // ─── A session that stopped on its own ───
@@ -146,17 +156,13 @@ class CloudConnectStrategy implements ConnectStrategy {
   ) async {
     if (!ended.wasCloud) return false;
     final lastCounted = ended.lastCounted;
-    if (service.isTrafficLimitReached) {
-      // The plugin used the whole allowance we gave it.
-      final remaining = _quotaState.remainingBytes;
-      if (remaining > 0) await _quota.addUsage(remaining);
-    } else if (lastCounted != null) {
+    if (!service.isTrafficLimitReached && lastCounted != null) {
       final total = service.totalTraffic;
-      if (total > lastCounted) await _quota.addUsage(total - lastCounted);
+      if (total > lastCounted) _cloudNode.addLocalUsage(total - lastCounted);
     }
     if (!_ref.mounted) return false;
-    unawaited(_quota.flush());
-    return service.isTrafficLimitReached || _quotaState.isExhausted;
+    unawaited(_cloudNode.refresh());
+    return service.isTrafficLimitReached || _cloudProfile.isExhausted;
   }
 
   // ─── Usage tracking ───
@@ -185,9 +191,9 @@ class CloudConnectStrategy implements ConnectStrategy {
   }
 
   Future<void> _recordUsage(ConnectionHost host, int bytes) async {
-    await _quota.addUsage(bytes);
+    _cloudNode.addLocalUsage(bytes);
     if (!_ref.mounted || !_meter.isTracking) return;
-    if (_quotaState.isExhausted) {
+    if (_cloudProfile.isExhausted) {
       _stopTracking();
       await host.stopConnection();
       host.showQuotaExceeded();
@@ -197,10 +203,9 @@ class CloudConnectStrategy implements ConnectStrategy {
   Future<void> _onNativeTrafficLimitReached(ConnectionHost host) async {
     if (!_meter.isTracking) return;
     _stopTracking();
-    // The plugin counted the whole allowance as used; bring our count in line
-    // with it (the last bytes before the stop may not have been reported).
-    final remaining = _quotaState.remainingBytes;
-    if (remaining > 0) await _quota.addUsage(remaining);
+    // The plugin used up the allowance we gave it: treat the profile as
+    // exhausted locally until the next server sync confirms it.
+    _cloudNode.addLocalUsage(_cloudProfile.remainingBytes);
     if (!_ref.mounted) return;
     await host.stopConnection();
     host.showQuotaExceeded();
@@ -225,7 +230,7 @@ class CloudConnectStrategy implements ConnectStrategy {
 
     // The server grants the bonus; if it refuses (daily cap) or can't be
     // reached, the tunnel is torn down and the reason shown.
-    final error = await _quota.grantRewardBonus();
+    final error = await _cloudNode.grantRewardBonus();
     if (!attempt.isLive) return const AdStep.failed();
     return switch (error) {
       null => const AdStep.passed(),

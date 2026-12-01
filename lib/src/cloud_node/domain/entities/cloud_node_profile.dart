@@ -12,6 +12,7 @@ class CloudNodeProfile extends Equatable {
     required this.v2rayLinks,
     required this.configVersion,
     required this.fetchedAt,
+    this.bonusQuotaBytes = 0,
   });
 
   const CloudNodeProfile.unknown()
@@ -19,12 +20,16 @@ class CloudNodeProfile extends Equatable {
       totalBytes = 0,
       v2rayLinks = const <String>[],
       configVersion = 0,
-      fetchedAt = null;
+      fetchedAt = null,
+      bonusQuotaBytes = 0;
 
   final int remainingBytes;
   final int totalBytes;
   final List<String> v2rayLinks;
   final int configVersion;
+
+  /// Sum of rewarded-ad bonuses granted so far (part of [totalBytes]).
+  final int bonusQuotaBytes;
 
   /// The device clock when this snapshot arrived; null if never fetched.
   final DateTime? fetchedAt;
@@ -40,6 +45,7 @@ class CloudNodeProfile extends Equatable {
     v2rayLinks: v2rayLinks,
     configVersion: configVersion,
     fetchedAt: fetchedAt,
+    bonusQuotaBytes: bonusQuotaBytes,
   );
 
   Map<String, dynamic> toCache() => {
@@ -48,6 +54,7 @@ class CloudNodeProfile extends Equatable {
     'v2rayLinks': v2rayLinks,
     'configVersion': configVersion,
     'fetchedAt': fetchedAt?.toIso8601String(),
+    'bonusQuotaBytes': bonusQuotaBytes,
   };
 
   factory CloudNodeProfile.fromCache(Map<String, dynamic> json) {
@@ -59,6 +66,7 @@ class CloudNodeProfile extends Equatable {
       configVersion: (json['configVersion'] as num?)?.toInt() ?? 0,
       fetchedAt:
           fetchedAtRaw is String ? DateTime.tryParse(fetchedAtRaw) : null,
+      bonusQuotaBytes: (json['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -75,6 +83,7 @@ class CloudNodeProfile extends Equatable {
       v2rayLinks: List<String>.from(json['v2rayLinks'] as List),
       configVersion: (json['configVersion'] as num).toInt(),
       fetchedAt: fetchedAt,
+      bonusQuotaBytes: (json['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -85,5 +94,6 @@ class CloudNodeProfile extends Equatable {
     v2rayLinks,
     configVersion,
     fetchedAt,
+    bonusQuotaBytes,
   ];
 }

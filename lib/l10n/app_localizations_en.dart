@@ -513,6 +513,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get quota_sheet_pitch_no_amount =>
+      'Stay connected: one short ad gives you more free data right now.';
+
+  @override
   String get quota_sheet_no_bonus =>
       'You\'ve collected all of today\'s ad bonuses.';
 
@@ -520,6 +524,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String quota_sheet_watch_ad(String reward) {
     return 'Watch ad · Get $reward free';
   }
+
+  @override
+  String get quota_sheet_watch_ad_no_amount => 'Watch ad · Get free data';
 
   @override
   String get quota_sheet_decline => 'No thanks, I\'ll wait until tomorrow';
@@ -551,6 +558,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String quota_meter_watch_ad(String reward) {
     return 'Watch ad · +$reward';
   }
+
+  @override
+  String get quota_meter_watch_ad_no_amount => 'Watch ad · +data';
 
   @override
   String get quota_meter_resets => 'Resets at midnight';

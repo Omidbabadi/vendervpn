@@ -7,16 +7,11 @@ import { XuiClient } from './xuiClient.js';
 /**
  * Scheduled Appwrite function, every 3 minutes (see CLAUDE.md cron schedule).
  *
- * Fetches traffic stats in bulk from GET /panel/api/inbounds/list in a
- * single Bearer-authenticated call, diffs each client's `up + down` against
- * `users_quota.usedBytes` in memory, and writes back only the rows whose
- * usage actually changed since the last run.
- *
- * A single shared-pool client (clientUuid/deviceHash as email) can be
- * attached to several inbounds; its true usage is the sum of up+down across
- * every inbound it appears in, so stats are aggregated by email before
- * diffing — summing each inbound's figure independently would double- or
- * triple-count a multi-inbound client.
+ * Fetches per-client traffic and attached inbound IDs from
+ * GET /panel/api/clients/list (and enabled inbounds from
+ * GET /panel/api/inbounds/list for link serialization), diffs each client's
+ * `traffic.up + traffic.down` against `users_quota.usedBytes` in memory,
+ * and writes back only the rows whose usage or links actually changed.
  */
 export default async ({ req, res, error, log }) => {
   let config;
@@ -38,17 +33,23 @@ export default async ({ req, res, error, log }) => {
   const xui = new XuiClient(config);
 
   try {
-    const inbounds = await xui.listInbounds();
+    const [inbounds, clients] = await Promise.all([
+      xui.listInbounds(),
+      xui.listClients(),
+    ]);
     const totalsByEmail = new Map();
     // Which inbound ids each client (by email) is currently attached to.
     const inboundIdsByEmail = new Map();
-    for (const inbound of inbounds) {
-      for (const stat of inbound.clientStats ?? []) {
-        const prior = totalsByEmail.get(stat.email) ?? 0;
-        totalsByEmail.set(stat.email, prior + Number(stat.up ?? 0) + Number(stat.down ?? 0));
-        if (!inboundIdsByEmail.has(stat.email)) inboundIdsByEmail.set(stat.email, new Set());
-        inboundIdsByEmail.get(stat.email).add(inbound.id);
-      }
+    for (const clientItem of clients ?? []) {
+      if (!clientItem?.email) continue;
+      const used =
+        Number(clientItem.traffic?.up ?? 0) +
+        Number(clientItem.traffic?.down ?? 0);
+      totalsByEmail.set(clientItem.email, used);
+      inboundIdsByEmail.set(
+        clientItem.email,
+        new Set(Array.isArray(clientItem.inboundIds) ? clientItem.inboundIds : []),
+      );
     }
     const enabledInbounds = inbounds.filter((ib) => ib.enable === true);
     const enabledIds = enabledInbounds.map((ib) => ib.id);

@@ -1,4 +1,5 @@
 import 'package:dartz/dartz.dart';
+import 'package:uuid/uuid.dart';
 import 'package:vendervpn/core/errors/exceptions.dart';
 import 'package:vendervpn/core/errors/failures.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
@@ -13,57 +14,40 @@ import 'package:vendervpn/src/cloud_node/domain/repo/cloud_node_repo.dart';
 class CloudNodeRepoImpl implements CloudNodeRepo {
   CloudNodeRepoImpl(this._remote, this._local);
 
-  /// Bumped on the server only when a reprovision (not just a refresh) is
-  /// required. Mirrors `functions/provision-or-fetch-node`'s CONFIG_VERSION;
-  /// any cached profile below this is treated as stale.
-  static const _knownConfigVersion = 1;
-
   final CloudNodeRemoteDatasrc _remote;
   final CloudNodeLocalDatasrc _local;
+
+  static const _uuid = Uuid();
 
   @override
   CloudNodeProfile cachedProfile() =>
       _local.snapshot ?? const CloudNodeProfile.unknown();
 
   @override
-  ResultFuture<CloudNodeProfile> ensureProfile() => _guard(() async {
-    final userId = await _remote.ensureSignedIn();
-    final boundUserId = _local.boundUserId;
-    final cached = _local.snapshot;
-
-    final needsProvision =
-        cached == null ||
-        boundUserId != userId ||
-        cached.configVersion < _knownConfigVersion;
-
-    if (!needsProvision) {
-      // Normal open: the cache is for this user and already current.
-      return _fetchCachedRow(userId);
-    }
-    return _provision(userId);
-  });
+  ResultFuture<CloudNodeProfile> ensureProfile() =>
+      _guard(() async => _provision(await _remote.ensureSignedIn()));
 
   @override
   ResultFuture<CloudNodeProfile> reprovision() =>
       _guard(() async => _provision(await _remote.ensureSignedIn()));
+
+  @override
+  ResultFuture<CloudNodeProfile> addTestRewardBonus() => _guard(() async {
+    final cached = cachedProfile();
+    final profile = await _remote.grantTestBonus(
+      _uuid.v4(),
+      currentLinks: cached.v2rayLinks,
+      currentConfigVersion: cached.configVersion,
+    );
+    await _local.saveSnapshot(profile);
+    return profile;
+  });
 
   Future<CloudNodeProfile> _provision(String userId) async {
     final profile = await _remote.provisionOrFetch();
     await _local.saveSnapshot(profile);
     await _local.saveBoundUserId(userId);
     return profile;
-  }
-
-  Future<CloudNodeProfile> _fetchCachedRow(String userId) async {
-    try {
-      final profile = await _remote.fetchCachedRow(userId);
-      await _local.saveSnapshot(profile);
-      return profile;
-    } on ServerException {
-      // The row may not exist yet, or the direct read may not be permitted
-      // for this session — fall back to the one path known to provision it.
-      return _provision(userId);
-    }
   }
 
   Future<Either<Failure, CloudNodeProfile>> _guard(

@@ -45,6 +45,7 @@ Future<void> _cdnScannerInit() async {
 
 Future<void> _cloudNodeInit() async {
   sl
+    ..registerLazySingleton(() => AddTestRewardBonus(sl()))
     ..registerLazySingleton(() => EnsureCloudNodeProfile(sl()))
     ..registerLazySingleton(() => ReprovisionCloudNode(sl()))
     ..registerLazySingleton(() => GetCachedCloudNodeProfile(sl()))
