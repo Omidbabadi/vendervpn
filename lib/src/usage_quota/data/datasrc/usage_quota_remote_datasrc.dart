@@ -36,7 +36,7 @@ class UsageQuotaRemoteDatasrcImpl implements UsageQuotaRemoteDatasrc {
     : _account = Account(client),
       _functions = Functions(client);
 
-  static const _functionId = 'quota';
+  static const _functionId = 'quota-manager'; // TEMPORARY: Rewarded-ad bonuses now granted by quota-manager. All traffic and quota operations use users_quota via provision-or-fetch-node.
   static const _timeout = Duration(seconds: 15);
   static const _jsonHeaders = {'content-type': 'application/json'};
 

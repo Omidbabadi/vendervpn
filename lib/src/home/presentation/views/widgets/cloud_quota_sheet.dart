@@ -4,12 +4,11 @@ import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/core/utils/byte_format.dart';
 import 'package:vendervpn/core/widgets/quota_progress_bar.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
+import 'package:vendervpn/src/cloud_node/presention/adapter/cloud_node_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
-import 'package:vendervpn/src/usage_quota/presention/adapter/usage_quota_adapter.dart';
 
 /// Shown when today's free cloud data is used up.
-/// Offers a rewarded ad that adds the server's per-ad bonus, while the
-/// server says today's ads still pay out.
+/// Offers a rewarded ad that asks `quota-manager` for a bonus.
 class CloudQuotaSheet extends ConsumerWidget {
   const CloudQuotaSheet({super.key});
 
@@ -27,16 +26,17 @@ class CloudQuotaSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final quota = ref.watch(usageQuotaProvider);
+    final profile = ref.watch(cloudNodeProvider);
     final l10n = AppLocalizations.of(context)!;
     final textColor = Colours.classicAdabtiveTextColor(context);
 
-    final used = formatBytes(quota.totalUsedBytes);
-    final limit = formatBytes(quota.totalBytes);
-    final reward = formatBytes(quota.bonusPerAdBytes);
-    final canEarn = quota.canEarnBonus;
+    final totalBytes = profile.totalBytes;
+    final remainingBytes = profile.remainingBytes.clamp(0, totalBytes);
+    final usedBytes = totalBytes - remainingBytes;
+    final used = formatBytes(usedBytes);
+    final limit = formatBytes(totalBytes);
     final progress =
-        quota.totalBytes == 0 ? 1.0 : quota.totalUsedBytes / quota.totalBytes;
+        totalBytes == 0 ? 1.0 : (usedBytes / totalBytes).clamp(0.0, 1.0);
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -71,9 +71,7 @@ class CloudQuotaSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              canEarn
-                  ? l10n.quota_sheet_pitch(reward)
-                  : l10n.quota_sheet_no_bonus,
+              l10n.quota_sheet_pitch_no_amount,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 15,
@@ -82,37 +80,33 @@ class CloudQuotaSheet extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            if (canEarn) ...[
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                  textStyle: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
                 ),
-                onPressed: () {
-                  // Read the notifier before closing: this widget's ref is
-                  // gone once the sheet is popped.
-                  final connection = ref.read(
-                    connectionAdapterProvider.notifier,
-                  );
-                  Navigator.of(context).pop();
-                  connection.startConnection(watchRewardedAd: true);
-                },
-                icon: const Icon(Icons.play_circle_outline_rounded),
-                label: Text(l10n.quota_sheet_watch_ad(reward)),
               ),
-              const SizedBox(height: 6),
-            ],
+              onPressed: () {
+                // Read the notifier before closing: this widget's ref is
+                // gone once the sheet is popped.
+                final connection = ref.read(
+                  connectionAdapterProvider.notifier,
+                );
+                Navigator.of(context).pop();
+                connection.startConnection(watchRewardedAd: true);
+              },
+              icon: const Icon(Icons.play_circle_outline_rounded),
+              label: Text(l10n.quota_sheet_watch_ad_no_amount),
+            ),
+            const SizedBox(height: 6),
             TextButton(
               style: TextButton.styleFrom(
                 foregroundColor: Colours.subtitleGrey,
               ),
               onPressed: () => Navigator.of(context).pop(),
-              child: Text(
-                canEarn ? l10n.quota_sheet_decline : l10n.quota_sheet_close,
-              ),
+              child: Text(l10n.quota_sheet_decline),
             ),
             const SizedBox(height: 4),
             Text(

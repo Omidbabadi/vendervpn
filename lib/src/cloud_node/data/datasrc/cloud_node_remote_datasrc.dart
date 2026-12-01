@@ -8,16 +8,8 @@ import 'package:vendervpn/core/services/device_identity.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
 import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart';
 
-/// Talks to `provision-or-fetch-node` and reads `users_quota` directly.
-///
-/// NOTE: as of the last manual verification, a brand-new anonymous session
-/// calling `provision-or-fetch-node` got `401 {"error":"unauthenticated"}`
-/// from the function itself — it only trusts the gateway-set
-/// `x-appwrite-user-id` header (correctly: it must not fall back to a
-/// client-supplied user id). Whether the Dart `appwrite` SDK's session
-/// forwards that header the same way the already-working `quota` function
-/// relies on (see `usage_quota_remote_datasrc.dart`) needs to be confirmed
-/// against the real backend before relying on this path end-to-end.
+/// Talks to `provision-or-fetch-node`/`quota-manager` and reads
+/// `users_quota` directly.
 abstract class CloudNodeRemoteDatasrc {
   const CloudNodeRemoteDatasrc();
 
@@ -31,6 +23,17 @@ abstract class CloudNodeRemoteDatasrc {
   /// Reads `users_quota` directly for the signed-in user. Used on a normal
   /// open when the cached `configVersion` is already current.
   Future<CloudNodeProfile> fetchCachedRow(String userId);
+
+  /// TEMPORARY test grant of the rewarded-ad bonus (no ad verification),
+ /// via `quota-manager`'s `/bonus` route.
+  ///
+  /// [currentLinks]/[currentConfigVersion] are carried over onto the
+  /// returned profile: the route's response has no v2rayLinks/configVersion.
+  Future<CloudNodeProfile> grantTestBonus(
+    String grantId, {
+    required List<String> currentLinks,
+    required int currentConfigVersion,
+  });
 }
 
 class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
@@ -46,6 +49,7 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
        _usersQuotaTableId = usersQuotaTableId;
 
   static const _functionId = 'provision-or-fetch-node';
+  static const _quotaManagerFunctionId = 'quota-manager';
   static const _timeout = Duration(seconds: 20);
   static const _jsonHeaders = {'content-type': 'application/json'};
 
@@ -117,6 +121,7 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
         v2rayLinks: links,
         configVersion: (data['configVersion'] as num).toInt(),
         fetchedAt: DateTime.now(),
+        bonusQuotaBytes: (data['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
       );
     } on AppwriteException catch (e) {
       throw ServerException(
@@ -125,6 +130,48 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       );
     } on TimeoutException {
       throw const ServerException(message: 'timeout', statusCode: 504);
+    } catch (_) {
+      throw const ServerException(message: 'bad_response', statusCode: 502);
+    }
+  }
+
+  @override
+  Future<CloudNodeProfile> grantTestBonus(
+    String grantId, {
+    required List<String> currentLinks,
+    required int currentConfigVersion,
+  }) async {
+    final execution = await _functions
+        .createExecution(
+          functionId: _quotaManagerFunctionId,
+          path: '/bonus',
+          method: ExecutionMethod.pOST,
+          body: jsonEncode({'grantId': grantId}),
+          xasync: false,
+          headers: _jsonHeaders,
+        )
+        .timeout(_timeout);
+
+    final status = execution.responseStatusCode;
+    final decoded = _decode(execution.responseBody);
+    if (status < 200 || status >= 300) {
+      throw ServerException(
+        message: decoded['error']?.toString() ?? 'http_$status',
+        statusCode: status,
+      );
+    }
+    // quota-manager's /bonus returns { remainingBytes, totalBytes,
+    // bonusQuotaBytes } without v2rayLinks/configVersion: merge onto the
+    // cached profile so the links/version this device already has stay put.
+    try {
+      return CloudNodeProfile(
+        remainingBytes: (decoded['remainingBytes'] as num).toInt(),
+        totalBytes: (decoded['totalBytes'] as num).toInt(),
+        v2rayLinks: currentLinks,
+        configVersion: currentConfigVersion,
+        fetchedAt: DateTime.now(),
+        bonusQuotaBytes: (decoded['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
+      );
     } catch (_) {
       throw const ServerException(message: 'bad_response', statusCode: 502);
     }

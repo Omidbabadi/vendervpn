@@ -45,6 +45,11 @@ export class XuiClient {
     return this.#request('GET', '/panel/api/inbounds/list');
   }
 
+  /** GET /panel/api/clients/list — every client with inboundIds and traffic. */
+  listClients() {
+    return this.#request('GET', '/panel/api/clients/list');
+  }
+
   /** POST /panel/api/clients/{email}/attach — attach an existing client to more inbounds. */
   attachClient(email, inboundIds) {
     return this.#request('POST', `/panel/api/clients/${encodeURIComponent(email)}/attach`, {

@@ -79,6 +79,7 @@ import '../../src/cloud_node/data/datasrc/cloud_node_local_datasrc.dart';
 import '../../src/cloud_node/data/datasrc/cloud_node_remote_datasrc.dart';
 import '../../src/cloud_node/data/repo/cloud_node_repo_impl.dart';
 import '../../src/cloud_node/domain/repo/cloud_node_repo.dart';
+import '../../src/cloud_node/domain/usecase/add_test_reward_bonus.dart';
 import '../../src/cloud_node/domain/usecase/ensure_cloud_node_profile.dart';
 import '../../src/cloud_node/domain/usecase/get_cached_cloud_node_profile.dart';
 import '../../src/cloud_node/domain/usecase/reprovision_cloud_node.dart';

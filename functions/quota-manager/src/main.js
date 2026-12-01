@@ -57,6 +57,12 @@ export default async ({ req, res, error, log }) => {
       const result = await grantQuota({ db, config, xui, body: parseBody(req) });
       return res.json(result, 200);
     }
+    if (route === 'POST /bonus') {
+      const userId = headers['x-appwrite-user-id'] ?? '';
+      if (!userId) throw new ApiError(401, 'unauthenticated');
+      const result = await grantTestBonus({ db, config, xui, userId, body: parseBody(req) });
+      return res.json(result, 200);
+    }
     throw new ApiError(404, 'not_found');
   } catch (e) {
     if (e instanceof ApiError) {
@@ -83,14 +89,20 @@ async function midnightReset({ db, config, xui, messaging, log }) {
   }
 
   const nowIso = new Date().toISOString();
-  for (const row of rows) {
-    const totalBytes = Number(row.baseQuotaBytes) + Number(row.bonusQuotaBytes);
-    await db.updateRow({
-      databaseId: config.databaseId,
-      tableId: config.usersQuotaTableId,
-      rowId: row.$id,
-      data: { usedBytes: 0, totalBytes, lastResetAt: nowIso },
-    });
+  const CONCURRENCY = 10;
+  for (let i = 0; i < rows.length; i += CONCURRENCY) {
+    const chunk = rows.slice(i, i + CONCURRENCY);
+    await Promise.all(
+      chunk.map((row) => {
+        const totalBytes = Number(row.baseQuotaBytes) + Number(row.bonusQuotaBytes);
+        return db.updateRow({
+          databaseId: config.databaseId,
+          tableId: config.usersQuotaTableId,
+          rowId: row.$id,
+          data: { usedBytes: 0, totalBytes, lastResetAt: nowIso },
+        });
+      }),
+    );
   }
 
   try {
@@ -169,7 +181,70 @@ async function grantQuota({ db, config, xui, body }) {
   return view(updated);
 }
 
+/**
+ * TEMPORARY test grant of the rewarded-ad bonus, no ad verification — the
+ * app calls this directly (no SSV secret). Only enabled while
+ * TEST_BONUS_ENABLED=true; the real path stays the SSV webhook above.
+ * `grantId` makes retries safe, and daily grants are capped the same way
+ * ssv rewards are, but counted separately (source: 'test').
+ */
+async function grantTestBonus({ db, config, xui, userId, body }) {
+  if (!config.testBonusEnabled) throw new ApiError(403, 'bonus_disabled');
+  const { grantId } = body;
+  if (typeof grantId !== 'string' || !grantId) throw new ApiError(400, 'invalid_grant_id');
+
+  const row = await getUsersQuotaRow(db, config, userId);
+  if (!row) throw new ApiError(404, 'user_not_provisioned');
+
+  const grantedToday = await countRewardsToday(db, config, userId, 'test');
+  if (grantedToday >= config.dailyMaxTestBonuses) {
+    throw new ApiError(429, 'daily_reward_limit_reached');
+  }
+
+  const deltaBytes = config.testBonusBytes;
+  try {
+    await db.createRow({
+      databaseId: config.databaseId,
+      tableId: config.ssvTransactionsTableId,
+      rowId: grantId,
+      data: {
+        transactionId: grantId,
+        userId,
+        rewardBytes: deltaBytes,
+        source: 'test',
+        verifiedAt: new Date().toISOString(),
+      },
+    });
+  } catch (e) {
+    if (!isCode(e, 409)) throw e;
+    // Already applied: idempotent no-op, return current state.
+    return view(row);
+  }
+
+  const bonusQuotaBytes = Number(row.bonusQuotaBytes) + deltaBytes;
+  const totalBytes = Number(row.baseQuotaBytes) + bonusQuotaBytes;
+  const updated = await db.updateRow({
+    databaseId: config.databaseId,
+    tableId: config.usersQuotaTableId,
+    rowId: row.$id,
+    data: { bonusQuotaBytes, totalBytes },
+  });
+
+  await xui.updateClient(row.deviceHash, {
+    totalGB: totalBytes,
+    enable: true,
+  });
+
+  return view(updated);
+}
+
 async function getUsersQuotaRow(db, config, userId) {
+  const { rows } = await db.listRows({
+    databaseId: config.databaseId,
+    tableId: config.usersQuotaTableId,
+    queries: [Query.equal('userId', userId), Query.limit(1)],
+  });
+  if (rows.length > 0) return rows[0];
   try {
     return await db.getRow({
       databaseId: config.databaseId,
@@ -182,7 +257,7 @@ async function getUsersQuotaRow(db, config, userId) {
   }
 }
 
-async function countRewardsToday(db, config, userId) {
+async function countRewardsToday(db, config, userId, source) {
   const since = new Date();
   since.setUTCHours(since.getUTCHours() - 24);
   const { total } = await db.listRows({
@@ -191,6 +266,7 @@ async function countRewardsToday(db, config, userId) {
     queries: [
       Query.equal('userId', userId),
       Query.greaterThanEqual('verifiedAt', since.toISOString()),
+      ...(source ? [Query.equal('source', source)] : []),
       Query.limit(1),
     ],
   });

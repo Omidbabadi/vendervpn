@@ -69,6 +69,14 @@ export default async ({ req, res, error }) => {
     let existing = await findByDeviceHash(db, config, deviceHash);
 
     if (existing && Number(existing.configVersion) >= CONFIG_VERSION) {
+      if (existing.userId !== userId) {
+        existing = await db.updateRow({
+          databaseId: config.databaseId,
+          tableId: config.usersQuotaTableId,
+          rowId: existing.$id,
+          data: { userId },
+        });
+      }
       return res.json(view(existing), 200);
     }
 
@@ -202,7 +210,9 @@ function view(row) {
   return {
     remainingBytes: Math.max(0, Number(row.totalBytes) - Number(row.usedBytes)),
     totalBytes: Number(row.totalBytes),
+    bonusQuotaBytes: Number(row.bonusQuotaBytes ?? 0),
     v2rayLinks: links,
     configVersion: Number(row.configVersion),
+    lastResetAt: row.lastResetAt ?? null,
   };
 }
