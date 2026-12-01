@@ -25,5 +25,11 @@ export function loadConfig(env = process.env) {
     rewardBytes: intOf('REWARD_BYTES', 524288000),
     dailyMaxSsvRewards: intOf('DAILY_MAX_SSV_REWARDS', 3),
     pushTopicId: env.DAILY_QUOTA_RESET_TOPIC_ID ?? 'daily_quota_reset',
+    // TEMPORARY: lets the app's "watch ad" button grant a bonus without real
+    // ad verification, for testing only. Mirrors the retired `quota`
+    // function's TEST_BONUS_ENABLED flag. Turn off before release.
+    testBonusEnabled: (env.TEST_BONUS_ENABLED ?? '') === 'true',
+    testBonusBytes: intOf('TEST_BONUS_BYTES', 524288000),
+    dailyMaxTestBonuses: intOf('DAILY_MAX_TEST_BONUSES', 5),
   });
 }

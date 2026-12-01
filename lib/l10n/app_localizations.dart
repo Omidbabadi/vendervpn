@@ -1052,6 +1052,12 @@ abstract class AppLocalizations {
   /// **'Stay connected: one short ad gives you {reward} more right now, free.'**
   String quota_sheet_pitch(String reward);
 
+  /// No description provided for @quota_sheet_pitch_no_amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay connected: one short ad gives you more free data right now.'**
+  String get quota_sheet_pitch_no_amount;
+
   /// No description provided for @quota_sheet_no_bonus.
   ///
   /// In en, this message translates to:
@@ -1063,6 +1069,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch ad · Get {reward} free'**
   String quota_sheet_watch_ad(String reward);
+
+  /// No description provided for @quota_sheet_watch_ad_no_amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch ad · Get free data'**
+  String get quota_sheet_watch_ad_no_amount;
 
   /// No description provided for @quota_sheet_decline.
   ///
@@ -1111,6 +1123,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch ad · +{reward}'**
   String quota_meter_watch_ad(String reward);
+
+  /// No description provided for @quota_meter_watch_ad_no_amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch ad · +data'**
+  String get quota_meter_watch_ad_no_amount;
 
   /// No description provided for @quota_meter_resets.
   ///

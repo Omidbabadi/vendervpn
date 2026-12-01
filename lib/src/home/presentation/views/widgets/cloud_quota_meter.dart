@@ -6,29 +6,24 @@ import 'package:vendervpn/core/widgets/quota_progress_bar.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/cloud_node/presention/adapter/cloud_node_adapter.dart';
 import 'package:vendervpn/src/home/presentation/views/widgets/cloud_quota_sheet.dart';
-import 'package:vendervpn/src/usage_quota/presention/adapter/usage_quota_adapter.dart';
 
 /// Today's cloud-node data allowance (server free data + ad bonuses):
 /// used / limit, a progress bar, and how much is left. Updates live while
-/// connected, since the connection adapter adds usage on every status tick.
+/// connected: the connection strategy adds counted bytes to the profile's
+/// remaining total on every status tick, between the periodic server syncs.
 /// Every amount comes from the quota server; nothing is hardcoded here.
 class CloudQuotaMeter extends ConsumerWidget {
   const CloudQuotaMeter({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Usage and limit come from the panel-synced `users_quota` row (via the
-    // cloud-node profile). The old quota function is only used for the
-    // rewarded-ad bonus and for the bytes counted since the last refresh.
-    final quota = ref.watch(usageQuotaProvider);
     final profile = ref.watch(cloudNodeProvider);
     final l10n = AppLocalizations.of(context)!;
     final textColor = Colours.classicAdabtiveTextColor(context);
 
     final isKnown = profile.isKnown;
     final totalBytes = profile.totalBytes;
-    final remainingBytes =
-        (profile.remainingBytes - quota.pendingBytes).clamp(0, totalBytes);
+    final remainingBytes = profile.remainingBytes.clamp(0, totalBytes);
     final usedBytes = totalBytes - remainingBytes;
     final isExhausted = isKnown && remainingBytes <= 0;
 
@@ -48,8 +43,7 @@ class CloudQuotaMeter extends ConsumerWidget {
     final used = formatBytes(usedBytes);
     final limit = formatBytes(totalBytes);
     final left = formatBytes(remainingBytes);
-    final reward = formatBytes(quota.bonusPerAdBytes);
-    final hasBonus = quota.bonusBytes > 0;
+    final hasBonus = profile.bonusQuotaBytes > 0;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -111,11 +105,11 @@ class CloudQuotaMeter extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (isExhausted && quota.canEarnBonus)
+              if (isExhausted)
                 GestureDetector(
                   onTap: () => CloudQuotaSheet.show(context),
                   child: Text(
-                    l10n.quota_meter_watch_ad(reward),
+                    l10n.quota_meter_watch_ad_no_amount,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,

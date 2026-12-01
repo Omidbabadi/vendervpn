@@ -509,6 +509,10 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
+  String get quota_sheet_pitch_no_amount =>
+      'متصل بمانید: با دیدن یک تبلیغ کوتاه، همین حالا حجم رایگان بیشتری بگیرید.';
+
+  @override
   String get quota_sheet_no_bonus =>
       'همه جایزه‌های تبلیغ امروز را دریافت کرده‌اید.';
 
@@ -516,6 +520,9 @@ class AppLocalizationsFa extends AppLocalizations {
   String quota_sheet_watch_ad(String reward) {
     return 'دیدن تبلیغ · دریافت $reward رایگان';
   }
+
+  @override
+  String get quota_sheet_watch_ad_no_amount => 'دیدن تبلیغ · دریافت حجم رایگان';
 
   @override
   String get quota_sheet_decline => 'نه ممنون، تا فردا صبر می‌کنم';
@@ -547,6 +554,9 @@ class AppLocalizationsFa extends AppLocalizations {
   String quota_meter_watch_ad(String reward) {
     return 'دیدن تبلیغ · +$reward';
   }
+
+  @override
+  String get quota_meter_watch_ad_no_amount => 'دیدن تبلیغ · حجم هدیه';
 
   @override
   String get quota_meter_resets => 'تمدید در نیمه‌شب';
