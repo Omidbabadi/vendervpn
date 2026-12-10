@@ -1,35 +1,51 @@
+import { DEFAULT_ADMOB_VERIFIER_KEYS_URL, DEFAULT_KEYS_TTL_MS } from './shared/admobSsv.js';
+import {
+  intOf,
+  readXuiTlsConfig,
+  requiredDatabaseId,
+  requiredEnv,
+} from './shared/http.js';
+import { QuotaClock } from './shared/quotaDay.js';
+
 /**
  * Function settings for quota-manager, read from Appwrite function
  * variables.
  */
 export function loadConfig(env = process.env) {
-  const intOf = (key, fallback) => {
-    const n = Number.parseInt(env[key] ?? '', 10);
-    return Number.isSafeInteger(n) ? n : fallback;
-  };
-  const required = (key) => {
-    const v = env[key] ?? '';
-    if (!v) throw new Error(`${key} is missing`);
-    return v;
-  };
+  const endpoint = requiredEnv(env, 'APPWRITE_FUNCTION_API_ENDPOINT');
+  const projectId = requiredEnv(env, 'APPWRITE_FUNCTION_PROJECT_ID');
+  const databaseId = requiredDatabaseId(env);
+  const xui = readXuiTlsConfig(env);
+
+  const quotaTimezone = String(env.QUOTA_TIMEZONE ?? 'Asia/Tehran').trim() || 'Asia/Tehran';
+  // Validate IANA timezone eagerly so misconfiguration fails fast.
+  new QuotaClock(quotaTimezone);
+
+  const ssvAllowLegacySecret = (env.SSV_ALLOW_LEGACY_SECRET ?? '') === 'true';
+  const ssvPlaceholderSecret = ssvAllowLegacySecret
+    ? requiredEnv(env, 'SSV_PLACEHOLDER_SECRET')
+    : '';
 
   return Object.freeze({
-    endpoint: env.APPWRITE_FUNCTION_API_ENDPOINT ?? '',
-    projectId: env.APPWRITE_FUNCTION_PROJECT_ID ?? '',
-    databaseId: env.CONFIGS_DATABASE_ID ?? '6b071b2200201ca27bcb',
-    usersQuotaTableId: env.USERS_QUOTA_TABLE_ID ?? 'users_quota',
-    ssvTransactionsTableId: env.SSV_TRANSACTIONS_TABLE_ID ?? 'ssv_transactions',
-    panelUrl: required('XUI_PANEL_URL').replace(/\/+$/, ''),
-    panelApiToken: required('XUI_API_TOKEN'),
-    ssvPlaceholderSecret: required('SSV_PLACEHOLDER_SECRET'),
-    rewardBytes: intOf('REWARD_BYTES', 524288000),
-    dailyMaxSsvRewards: intOf('DAILY_MAX_SSV_REWARDS', 3),
-    pushTopicId: env.DAILY_QUOTA_RESET_TOPIC_ID ?? 'daily_quota_reset',
-    // TEMPORARY: lets the app's "watch ad" button grant a bonus without real
-    // ad verification, for testing only. Mirrors the retired `quota`
-    // function's TEST_BONUS_ENABLED flag. Turn off before release.
+    endpoint,
+    projectId,
+    databaseId,
+    usersQuotaTableId: env.USERS_QUOTA_TABLE_ID || 'users_quota',
+    ssvTransactionsTableId: env.SSV_TRANSACTIONS_TABLE_ID || 'ssv_transactions',
+    ...xui,
+    quotaTimezone,
+    ssvVerifierKeysUrl: String(
+      env.SSV_VERIFIER_KEYS_URL || DEFAULT_ADMOB_VERIFIER_KEYS_URL,
+    ).trim(),
+    ssvKeysTtlMs: intOf(env, 'SSV_KEYS_TTL_MS', DEFAULT_KEYS_TTL_MS),
+    ssvAllowLegacySecret,
+    ssvPlaceholderSecret,
+    rewardBytes: intOf(env, 'REWARD_BYTES', 524288000),
+    dailyMaxSsvRewards: intOf(env, 'DAILY_MAX_SSV_REWARDS', 3),
+    pushTopicId: env.DAILY_QUOTA_RESET_TOPIC_ID || 'daily_quota_reset',
+    // Strictly disabled by default; only for non-production manual testing.
     testBonusEnabled: (env.TEST_BONUS_ENABLED ?? '') === 'true',
-    testBonusBytes: intOf('TEST_BONUS_BYTES', 524288000),
-    dailyMaxTestBonuses: intOf('DAILY_MAX_TEST_BONUSES', 5),
+    testBonusBytes: intOf(env, 'TEST_BONUS_BYTES', 524288000),
+    dailyMaxTestBonuses: intOf(env, 'DAILY_MAX_TEST_BONUSES', 5),
   });
 }

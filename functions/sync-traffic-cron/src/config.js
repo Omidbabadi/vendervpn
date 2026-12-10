@@ -1,29 +1,31 @@
+import {
+  intOf,
+  intRangeOf,
+  readXuiTlsConfig,
+  requiredDatabaseId,
+  requiredEnv,
+} from './shared/http.js';
+
 /**
  * Function settings for sync-traffic-cron, read from Appwrite function
  * variables.
  */
 export function loadConfig(env = process.env) {
-  const required = (key) => {
-    const v = env[key] ?? '';
-    if (!v) throw new Error(`${key} is missing`);
-    return v;
-  };
-
-  const panelUrl = required('XUI_PANEL_URL').replace(/\/+$/, '');
-  let defaultHost;
-  try {
-    defaultHost = new URL(panelUrl).hostname;
-  } catch {
-    throw new Error('XUI_PANEL_URL is not a valid URL');
-  }
+  const endpoint = requiredEnv(env, 'APPWRITE_FUNCTION_API_ENDPOINT');
+  const projectId = requiredEnv(env, 'APPWRITE_FUNCTION_PROJECT_ID');
+  const databaseId = requiredDatabaseId(env);
+  const xui = readXuiTlsConfig(env);
 
   return Object.freeze({
-    endpoint: env.APPWRITE_FUNCTION_API_ENDPOINT ?? '',
-    projectId: env.APPWRITE_FUNCTION_PROJECT_ID ?? '',
-    databaseId: env.CONFIGS_DATABASE_ID ?? '6b071b2200201ca27bcb',
-    usersQuotaTableId: env.USERS_QUOTA_TABLE_ID ?? 'users_quota',
-    panelUrl,
-    defaultHost,
-    panelApiToken: required('XUI_API_TOKEN'),
+    endpoint,
+    projectId,
+    databaseId,
+    usersQuotaTableId: env.USERS_QUOTA_TABLE_ID || 'users_quota',
+    ...xui,
+    // Default 20:29..20:32 UTC (00:00 Asia/Tehran midnightReset window).
+    midnightSkipStartUtcMin: intRangeOf(env, 'MIDNIGHT_SKIP_START_UTC_MIN', 20 * 60 + 29, 0, 1439),
+    midnightSkipEndUtcMin: intRangeOf(env, 'MIDNIGHT_SKIP_END_UTC_MIN', 20 * 60 + 32, 0, 1439),
+    recentResetGuardMs: intOf(env, 'RECENT_RESET_GUARD_MS', 120_000),
+    syncConcurrency: intOf(env, 'SYNC_CONCURRENCY', 10),
   });
 }

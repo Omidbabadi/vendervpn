@@ -10,23 +10,92 @@
 const DEFAULT_REMARK = 'Vender';
 
 /**
+ * Extracts the configured VLESS `flow` (e.g. `xtls-rprx-vision`) from a
+ * 3x-ui inbound so client provisioning and link generation always agree.
+ */
+export function extractInboundFlow(inbound) {
+  if (!inbound) return '';
+  const settings = parseMaybeJson(inbound.settings);
+  if (!settings || typeof settings !== 'object') return '';
+  if (Array.isArray(settings.clients)) {
+    for (const c of settings.clients) {
+      if (c && typeof c.flow === 'string' && c.flow.trim()) {
+        return c.flow.trim();
+      }
+    }
+  }
+  if (typeof settings.flow === 'string' && settings.flow.trim()) {
+    return settings.flow.trim();
+  }
+  return '';
+}
+
+/**
+ * Finds the shared VLESS flow across a list of enabled inbounds, if any.
+ */
+export function resolveClientFlow(inbounds) {
+  for (const ib of inbounds ?? []) {
+    if (String(ib?.protocol || '').toLowerCase() !== 'vless') continue;
+    const flow = extractInboundFlow(ib);
+    if (flow) return flow;
+  }
+  return '';
+}
+
+/**
+ * Extracts a VLESS `flow` parameter from a stored `v2rayLinks` JSON string or
+ * array so full-replace updates preserve Vision/XTLS flow settings.
+ */
+export function extractFlowFromLinks(v2rayLinks) {
+  const list = Array.isArray(v2rayLinks) ? v2rayLinks : parseMaybeJson(v2rayLinks);
+  if (!Array.isArray(list)) return '';
+  for (const link of list) {
+    if (typeof link !== 'string' || !link.toLowerCase().startsWith('vless://')) continue;
+    try {
+      const parsed = new URL(link);
+      const flow = parsed.searchParams.get('flow');
+      if (flow && flow.trim()) return flow.trim();
+    } catch {
+      // skip malformed link
+    }
+  }
+  return '';
+}
+
+/**
  * @param {object} inbound a single entry from GET /panel/api/inbounds/list
  * @param {string} clientUuid the shared-pool client's uuid
  * @param {string} defaultHost fallback host (XUI_PANEL_URL's hostname) used
  *   when the inbound has no externalProxy and listens on 0.0.0.0/::/''
- * @returns {string|null} a share link, or null if the inbound's
- *   protocol/network/security combination isn't supported yet
+ * @param {{ flow?: string }} [options] optional overrides (e.g., explicit VLESS flow)
+ * @returns {string|null} a share link, or null if the inbound is invalid or
+ *   uses an unsupported protocol
  */
-export function buildClientLinkFromInbound(inbound, clientUuid, defaultHost) {
+export function buildClientLinkFromInbound(inbound, clientUuid, defaultHost, options = {}) {
+  if (!inbound || typeof inbound !== 'object') return null;
+  if (typeof clientUuid !== 'string' || !clientUuid.trim()) return null;
+
   const protocol = String(inbound.protocol || '').toLowerCase();
   const settings = parseMaybeJson(inbound.settings) ?? {};
   const stream = parseMaybeJson(inbound.streamSettings) ?? {};
-  const { host, port } = resolveEndpoint(inbound, defaultHost);
+  const endpoint = resolveEndpoint(inbound, defaultHost);
+  if (!endpoint) return null;
+
+  const { host, port } = endpoint;
   const remark = encodeURIComponent(inbound.remark || DEFAULT_REMARK);
 
   switch (protocol) {
     case 'vless':
-      return buildVless({ settings, stream, host, port, clientUuid, remark });
+      return buildVless({
+        inbound,
+        settings,
+        stream,
+        host,
+        port,
+        clientUuid,
+        remark,
+        flowOverride: options.flow,
+      });
     case 'trojan':
       return buildTrojan({ stream, host, port, clientUuid, remark });
     case 'vmess':
@@ -36,35 +105,72 @@ export function buildClientLinkFromInbound(inbound, clientUuid, defaultHost) {
   }
 }
 
-/** Host/port the client should dial: externalProxy > listen (if bound) > defaultHost; port always from the inbound. */
+function isValidPort(port) {
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+function stripBrackets(host) {
+  const trimmed = String(host ?? '').trim();
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function formatHostForUri(host) {
+  const bare = stripBrackets(host);
+  if (!bare) return '';
+  if (bare.includes(':')) {
+    return `[${bare}]`;
+  }
+  return bare;
+}
+
+/** Host/port the client should dial: externalProxy > listen (if bound) > defaultHost; port validated 1..65535. */
 function resolveEndpoint(inbound, defaultHost) {
-  const port = Number(inbound.port);
+  const inboundPort = Number(inbound.port);
+  let host = '';
+  let port = inboundPort;
+
   const externalProxies = Array.isArray(inbound.externalProxy)
     ? inbound.externalProxy
     : parseMaybeJson(inbound.externalProxy);
+
   if (Array.isArray(externalProxies) && externalProxies.length > 0) {
     const proxy = externalProxies[0];
-    if (proxy && proxy.dest) {
-      return { host: proxy.dest, port: Number(proxy.port) || port };
+    if (proxy && proxy.dest && String(proxy.dest).trim()) {
+      host = String(proxy.dest).trim();
+      const proxyPort = Number(proxy.port);
+      port = proxy.port !== undefined && proxy.port !== null && proxy.port !== '' ? proxyPort : inboundPort;
     }
   }
-  const listen = String(inbound.listen || '').trim();
-  if (listen && listen !== '0.0.0.0' && listen !== '::') {
-    return { host: listen, port };
+
+  if (!host) {
+    const listen = String(inbound.listen || '').trim();
+    if (listen && listen !== '0.0.0.0' && listen !== '::' && listen !== '[::]') {
+      host = listen;
+    } else {
+      host = String(defaultHost || '').trim();
+    }
   }
-  return { host: defaultHost, port };
+
+  if (!host || !isValidPort(port)) {
+    return null;
+  }
+
+  return { host: stripBrackets(host), port };
 }
 
-function buildVless({ settings, stream, host, port, clientUuid, remark }) {
-  const client = (settings.clients || [])[0] || {};
+function buildVless({ inbound, settings, stream, host, port, clientUuid, remark, flowOverride }) {
   const params = new URLSearchParams();
   params.set('type', stream.network || 'tcp');
 
   const security = stream.security || 'none';
   params.set('security', security);
 
-  if (client.flow) {
-    params.set('flow', client.flow);
+  const flow = flowOverride !== undefined ? flowOverride : extractInboundFlow(inbound);
+  if (flow) {
+    params.set('flow', flow);
   }
   if (settings.encryption) {
     params.set('encryption', settings.encryption);
@@ -80,7 +186,9 @@ function buildVless({ settings, stream, host, port, clientUuid, remark }) {
     applyTlsParams(params, stream.tlsSettings || {});
   }
 
-  return `vless://${clientUuid}@${host}:${port}?${params.toString()}#${remark}`;
+  const userInfo = encodeURIComponent(clientUuid);
+  const uriHost = formatHostForUri(host);
+  return `vless://${userInfo}@${uriHost}:${port}?${params.toString()}#${remark}`;
 }
 
 function buildTrojan({ stream, host, port, clientUuid, remark }) {
@@ -97,11 +205,13 @@ function buildTrojan({ stream, host, port, clientUuid, remark }) {
     applyTlsParams(params, stream.tlsSettings || {});
   }
 
-  return `trojan://${clientUuid}@${host}:${port}?${params.toString()}#${remark}`;
+  const userInfo = encodeURIComponent(clientUuid);
+  const uriHost = formatHostForUri(host);
+  return `trojan://${userInfo}@${uriHost}:${port}?${params.toString()}#${remark}`;
 }
 
 function buildVmess({ settings, stream, host, port, clientUuid, remark }) {
-  const client = (settings.clients || [])[0] || {};
+  const client = (Array.isArray(settings.clients) ? settings.clients[0] : null) || {};
   const payload = {
     v: '2',
     ps: decodeURIComponent(remark),
@@ -125,6 +235,11 @@ function buildVmess({ settings, stream, host, port, clientUuid, remark }) {
   } else if (stream.network === 'httpupgrade' && stream.httpupgradeSettings) {
     payload.path = stream.httpupgradeSettings.path || '';
     payload.host = stream.httpupgradeSettings.host || headerHost(stream.httpupgradeSettings.headers);
+  } else if ((stream.network === 'xhttp' || stream.network === 'splithttp') && (stream.xhttpSettings || stream.splithttpSettings)) {
+    const xhttp = stream.xhttpSettings || stream.splithttpSettings;
+    payload.path = xhttp.path || '';
+    payload.host = xhttp.host || headerHost(xhttp.headers);
+    if (xhttp.mode) payload.type = xhttp.mode;
   } else if (stream.network === 'grpc' && stream.grpcSettings) {
     payload.path = stream.grpcSettings.serviceName || '';
     payload.type = stream.grpcSettings.multiMode ? 'multi' : 'gun';
@@ -155,6 +270,12 @@ function applyNetworkParams(params, stream) {
     if (stream.httpupgradeSettings.path) params.set('path', stream.httpupgradeSettings.path);
     const host = stream.httpupgradeSettings.host || headerHost(stream.httpupgradeSettings.headers);
     if (host) params.set('host', host);
+  } else if ((network === 'xhttp' || network === 'splithttp') && (stream.xhttpSettings || stream.splithttpSettings)) {
+    const xhttp = stream.xhttpSettings || stream.splithttpSettings;
+    if (xhttp.path) params.set('path', xhttp.path);
+    const host = xhttp.host || headerHost(xhttp.headers);
+    if (host) params.set('host', host);
+    if (xhttp.mode) params.set('mode', xhttp.mode);
   } else if (network === 'grpc' && stream.grpcSettings) {
     if (stream.grpcSettings.serviceName) params.set('serviceName', stream.grpcSettings.serviceName);
     params.set('mode', stream.grpcSettings.multiMode ? 'multi' : 'gun');
@@ -193,13 +314,18 @@ function headerHost(headers) {
   return value || '';
 }
 
-function parseMaybeJson(value) {
-  if (value == null) return value;
-  if (typeof value !== 'string') return value;
-  if (!value) return value;
+/**
+ * Parses a JSON string or returns an object directly; returns `null` on empty
+ * values or malformed JSON (never returns raw unparsed strings).
+ */
+export function parseMaybeJson(value) {
+  if (value == null || value === '') return null;
+  if (typeof value === 'object') return value;
+  if (typeof value !== 'string') return null;
   try {
-    return JSON.parse(value);
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch {
-    return value;
+    return null;
   }
 }

@@ -1,40 +1,41 @@
+import {
+  intOf,
+  readXuiTlsConfig,
+  requiredDatabaseId,
+  requiredEnv,
+} from './shared/http.js';
+
+const ROW_PERMISSIONS_MODES = new Set(['user_read', 'server_only']);
+
 /**
  * Function settings, read from Appwrite function variables so secrets never
  * live in source. Shared shape with sync-traffic-cron and quota-manager.
  */
 export function loadConfig(env = process.env) {
-  const intOf = (key, fallback) => {
-    const n = Number.parseInt(env[key] ?? '', 10);
-    return Number.isSafeInteger(n) ? n : fallback;
-  };
-  const required = (key) => {
-    const v = env[key] ?? '';
-    if (!v) throw new Error(`${key} is missing`);
-    return v;
-  };
+  const endpoint = requiredEnv(env, 'APPWRITE_FUNCTION_API_ENDPOINT');
+  const projectId = requiredEnv(env, 'APPWRITE_FUNCTION_PROJECT_ID');
+  const databaseId = requiredDatabaseId(env);
+  const xui = readXuiTlsConfig(env);
 
-  const panelUrl = required('XUI_PANEL_URL').replace(/\/+$/, '');
-  const salt = env.DEVICE_HASH_SALT ?? '';
+  const salt = String(env.DEVICE_HASH_SALT ?? '');
   if (salt.length < 16) {
     throw new Error('DEVICE_HASH_SALT is missing or too short');
   }
 
-  let defaultHost;
-  try {
-    defaultHost = new URL(panelUrl).hostname;
-  } catch {
-    throw new Error('XUI_PANEL_URL is not a valid URL');
+  const rowPermissionsMode = String(env.ROW_PERMISSIONS_MODE ?? 'user_read').trim() || 'user_read';
+  if (!ROW_PERMISSIONS_MODES.has(rowPermissionsMode)) {
+    throw new Error('ROW_PERMISSIONS_MODE must be "user_read" or "server_only"');
   }
 
   return Object.freeze({
-    endpoint: env.APPWRITE_FUNCTION_API_ENDPOINT ?? '',
-    projectId: env.APPWRITE_FUNCTION_PROJECT_ID ?? '',
-    databaseId: env.CONFIGS_DATABASE_ID ?? '6b071b2200201ca27bcb',
-    usersQuotaTableId: env.USERS_QUOTA_TABLE_ID ?? 'users_quota',
-    panelUrl,
-    defaultHost,
-    panelApiToken: required('XUI_API_TOKEN'),
+    endpoint,
+    projectId,
+    databaseId,
+    usersQuotaTableId: env.USERS_QUOTA_TABLE_ID || 'users_quota',
+    ...xui,
     deviceHashSalt: salt,
-    baseQuotaBytes: intOf('BASE_QUOTA_BYTES', 524288000),
+    baseQuotaBytes: intOf(env, 'BASE_QUOTA_BYTES', 524288000),
+    allowDeviceRebind: (env.ALLOW_DEVICE_REBIND ?? '') === 'true',
+    rowPermissionsMode,
   });
 }

@@ -1,141 +1,203 @@
-import { AppwriteException, Client, ID, Query, TablesDB } from 'node-appwrite';
+import { AppwriteException, Client, Permission, Query, Role, TablesDB } from 'node-appwrite';
 
-import { loadConfig } from './config.js';
-import { hashDevice } from './deviceHash.js';
-import { buildClientLinkFromInbound } from './linkTemplate.js';
-import { XuiClient, XuiError } from './xuiClient.js';
+import { loadConfig as defaultLoadConfig } from './config.js';
+import { deriveClientUuid, hashDevice } from './deviceHash.js';
+import { ApiError, isCode, normalizeHeaders, parseBody } from './shared/http.js';
+import { buildClientLinkFromInbound, resolveClientFlow } from './shared/linkTemplate.js';
+import { XuiClient, XuiError } from './shared/xuiClient.js';
 
 /** Bumped only when a reprovision (not just a cache refresh) is required. */
-const CONFIG_VERSION = 1;
+export const CONFIG_VERSION = 1;
 const PLATFORMS = new Set(['android', 'ios']);
 
-class ApiError extends Error {
-  constructor(status, code, message = '') {
-    super(message || code);
-    this.status = status;
-    this.code = code;
-    this.detail = message;
+function buildRowPermissions(config, userId) {
+  if (config.rowPermissionsMode === 'server_only') {
+    return [];
   }
+  return [Permission.read(Role.user(userId))];
 }
 
-const isCode = (e, code) => e instanceof AppwriteException && e.code === code;
+function audit(log, event, fields) {
+  if (typeof log !== 'function') return;
+  log(JSON.stringify({ event, ...fields }));
+}
 
 /**
- * Appwrite function entrypoint.
- *
- * Triggered only on first install, missing local profile, reinstall
- * recovery, or a configVersion bump — the app otherwise reads its cached
- * profile. Request body: { platform: 'android'|'ios', deviceId: string }.
- *
- * Response: { remainingBytes, totalBytes, v2rayLinks, configVersion }.
+ * Builds the Appwrite function handler with injectable dependencies for
+ * hermetic unit testing while keeping the default export production-ready.
  */
-export default async ({ req, res, error }) => {
-  let config;
-  try {
-    config = loadConfig();
-  } catch (e) {
-    error(`Bad function config: ${e.message}`);
-    return res.json({ error: 'server_misconfigured' }, 500);
-  }
-
-  const headers = Object.fromEntries(
-    Object.entries(req.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
-  );
-
-  const xui = new XuiClient(config);
-
-  const userId = headers['x-appwrite-user-id'] ?? '';
-  if (!userId) {
-    return res.json({ error: 'unauthenticated' }, 401);
-  }
-
-  const client = new Client()
-    .setEndpoint(config.endpoint)
-    .setProject(config.projectId)
-    .setKey(headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY ?? '');
-  const db = new TablesDB(client);
-
-  try {
-    const body = parseBody(req);
-    const { platform, deviceId } = body;
-    if (typeof platform !== 'string' || !PLATFORMS.has(platform)) {
-      throw new ApiError(400, 'invalid_platform');
-    }
-    if (typeof deviceId !== 'string' || deviceId.length < 8 || deviceId.length > 128) {
-      throw new ApiError(400, 'invalid_device_id');
+export function createHandler({
+  loadConfig = defaultLoadConfig,
+  createDb = (config, apiKey) => {
+    const client = new Client()
+      .setEndpoint(config.endpoint)
+      .setProject(config.projectId)
+      .setKey(apiKey);
+    return new TablesDB(client);
+  },
+  createXui = (config, log) => new XuiClient(config, { warn: log }),
+  now = () => new Date(),
+} = {}) {
+  /**
+   * Appwrite function entrypoint.
+   *
+   * Triggered only on first install, missing local profile, reinstall
+   * recovery, or a configVersion bump — the app otherwise reads its cached
+   * profile. Request body: { platform: 'android'|'ios', deviceId: string }.
+   *
+   * Response: { remainingBytes, totalBytes, bonusQuotaBytes, v2rayLinks, configVersion, lastResetAt }.
+   */
+  return async ({ req, res, error = () => {}, log = () => {} }) => {
+    let config;
+    try {
+      config = loadConfig();
+    } catch (e) {
+      error(`Bad function config: ${e.message}`);
+      return res.json({ error: 'server_misconfigured' }, 500);
     }
 
-    const deviceHash = hashDevice(config.deviceHashSalt, platform, deviceId);
-    let existing = await findByDeviceHash(db, config, deviceHash);
+    const headers = normalizeHeaders(req.headers);
+    const userId = headers['x-appwrite-user-id'] ?? '';
+    if (!userId) {
+      return res.json({ error: 'unauthenticated' }, 401);
+    }
 
-    if (existing && Number(existing.configVersion) >= CONFIG_VERSION) {
-      if (existing.userId !== userId) {
-        existing = await db.updateRow({
-          databaseId: config.databaseId,
-          tableId: config.usersQuotaTableId,
-          rowId: existing.$id,
-          data: { userId },
+    const apiKey = headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY ?? '';
+    const db = createDb(config, apiKey);
+    const xui = createXui(config, log);
+
+    try {
+      const body = parseBody(req);
+      const { platform, deviceId } = body;
+      if (typeof platform !== 'string' || !PLATFORMS.has(platform)) {
+        throw new ApiError(400, 'invalid_platform');
+      }
+      if (typeof deviceId !== 'string' || deviceId.length < 8 || deviceId.length > 128) {
+        throw new ApiError(400, 'invalid_device_id');
+      }
+
+      const deviceHash = hashDevice(config.deviceHashSalt, platform, deviceId);
+      const deviceHashPrefix = deviceHash.slice(0, 12);
+
+      // 1. Check existing row by userId BEFORE touching 3x-ui to prevent
+      // orphaned panel clients and rowId collision crashes.
+      const existingByUser = await findByUserId(db, config, userId);
+      if (existingByUser && existingByUser.deviceHash !== deviceHash) {
+        audit(log, 'provision_rejected_user_bound_other_device', {
+          userId,
+          deviceHashPrefix,
+        });
+        throw new ApiError(409, 'already_bound_to_other_device');
+      }
+
+      // 2. Check existing row by deviceHash to prevent cross-user config hijacking.
+      const existingByDevice = existingByUser ?? (await findByDeviceHash(db, config, deviceHash));
+      if (existingByDevice && existingByDevice.userId !== userId) {
+        if (!config.allowDeviceRebind) {
+          audit(log, 'provision_rejected_device_already_bound', {
+            userId,
+            deviceHashPrefix,
+          });
+          throw new ApiError(409, 'device_already_bound');
+        }
+        audit(log, 'provision_device_rebind_allowed', {
+          userId,
+          previousUserId: existingByDevice.userId,
+          deviceHashPrefix,
         });
       }
-      return res.json(view(existing), 200);
-    }
 
-    const clientUuid = existing?.clientUuid ?? ID.unique();
-    const row = await provision({ db, config, xui, userId, deviceHash, clientUuid, existingRow: existing });
-    return res.json(view(row), 200);
-  } catch (e) {
-    if (e instanceof ApiError) {
-      return res.json({ error: e.code, ...(e.detail ? { message: e.detail } : {}) }, e.status);
+      let existing = existingByDevice;
+      if (existing && Number(existing.configVersion) >= CONFIG_VERSION) {
+        if (existing.userId !== userId) {
+          existing = await db.updateRow({
+            databaseId: config.databaseId,
+            tableId: config.usersQuotaTableId,
+            rowId: existing.$id,
+            data: { userId },
+            permissions: buildRowPermissions(config, userId),
+          });
+        }
+        audit(log, 'provision_returned_existing', {
+          userId,
+          deviceHashPrefix,
+          configVersion: Number(existing.configVersion),
+        });
+        return res.json(view(existing), 200);
+      }
+
+      const clientUuid = existing?.clientUuid || deriveClientUuid(config.deviceHashSalt, deviceHash);
+      const row = await provision({
+        db,
+        config,
+        xui,
+        userId,
+        deviceHash,
+        clientUuid,
+        existingRow: existing,
+        log,
+        now,
+      });
+      audit(log, existing ? 'provision_upgraded' : 'provision_created', {
+        userId,
+        deviceHashPrefix,
+        configVersion: Number(row.configVersion),
+      });
+      return res.json(view(row), 200);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        return res.json({ error: e.code, ...(e.detail ? { message: e.detail } : {}) }, e.status);
+      }
+      if (e instanceof XuiError || e?.name === 'XuiError') {
+        error(`3x-ui panel error ${e.status}: ${e.message}`);
+        return res.json({ error: 'panel_error' }, 502);
+      }
+      if (e instanceof AppwriteException || e?.name === 'AppwriteException') {
+        error(`Appwrite error ${e.code} ${e.type}: ${e.message}`);
+        return res.json({ error: 'backend_error' }, 500);
+      }
+      error(`Unexpected: ${e?.stack ?? e}`);
+      return res.json({ error: 'internal' }, 500);
+    } finally {
+      await xui.close();
     }
-    if (e instanceof XuiError) {
-      error(`3x-ui panel error ${e.status}: ${e.message}`);
-      return res.json({ error: 'panel_error' }, 502);
-    }
-    if (e instanceof AppwriteException) {
-      error(`Appwrite error ${e.code} ${e.type}: ${e.message}`);
-      return res.json({ error: 'backend_error' }, 500);
-    }
-    error(`Unexpected: ${e?.stack ?? e}`);
-    return res.json({ error: 'internal' }, 500);
-  }
-};
+  };
+}
+
+export default createHandler();
 
 /**
  * Creates/recovers the 3x-ui client across every currently enabled inbound
  * on the panel, builds the per-user v2rayLinks straight from those live
  * inbounds, and upserts `users_quota`.
- *
- * Links are never read from a stored template: each is serialized fresh
- * from the inbound's own protocol/settings/streamSettings, with only the
- * uuid segment and the `#remark` fragment made per-user. This keeps the
- * links correct as the panel's inbound set, ports, or stream settings
- * change over time, and the client is attached to every inbound currently
- * enabled (whatever the panel has right now).
  */
-async function provision({ db, config, xui, userId, deviceHash, clientUuid, existingRow }) {
+async function provision({ db, config, xui, userId, deviceHash, clientUuid, existingRow, log, now }) {
   const inbounds = await xui.listInbounds();
-  const enabledInbounds = inbounds.filter((ib) => ib.enable === true);
+  const enabledInbounds = (inbounds ?? []).filter((ib) => ib.enable === true);
   const inboundIds = enabledInbounds.map((ib) => ib.id);
   if (inboundIds.length === 0) {
-    throw new Error('no enabled 3x-ui inbounds found on the panel');
+    throw new XuiError(502, 'no enabled 3x-ui inbounds found on the panel');
   }
+
+  const preservedBonus = Math.max(0, Number(existingRow?.bonusQuotaBytes ?? 0));
+  const preservedUsed = Math.max(0, Number(existingRow?.usedBytes ?? 0));
+  const totalBytes = config.baseQuotaBytes + preservedBonus;
+  const flow = resolveClientFlow(enabledInbounds);
 
   const clientBody = {
     id: clientUuid,
     email: deviceHash,
-    totalGB: config.baseQuotaBytes,
+    totalGB: totalBytes,
     expiryTime: 0,
     enable: true,
+    ...(flow ? { flow } : {}),
   };
 
   try {
     await xui.updateClient(deviceHash, clientBody);
   } catch (e) {
-    // Not found on the panel yet (first provision, or panel-side reset) — create it.
-    if (!(e instanceof XuiError) || e.status !== 404) {
-      // update/{email} reports failures with a free-form message rather than
-      // a structured code; fall through to add on any failure and only
-      // surface the add's own error if that fails too.
+    if (!XuiError.isNotFound(e)) {
+      throw e;
     }
     await xui.addClient(clientBody, inboundIds);
   }
@@ -151,13 +213,15 @@ async function provision({ db, config, xui, userId, deviceHash, clientUuid, exis
     deviceHash,
     clientUuid,
     baseQuotaBytes: config.baseQuotaBytes,
-    bonusQuotaBytes: existingRow?.bonusQuotaBytes ?? 0,
-    totalBytes: config.baseQuotaBytes + (existingRow?.bonusQuotaBytes ?? 0),
-    usedBytes: 0,
+    bonusQuotaBytes: preservedBonus,
+    totalBytes,
+    usedBytes: preservedUsed,
     v2rayLinks,
     configVersion: CONFIG_VERSION,
-    lastResetAt: new Date().toISOString(),
+    lastResetAt: existingRow?.lastResetAt ?? now().toISOString(),
   };
+
+  const permissions = buildRowPermissions(config, userId);
 
   if (existingRow) {
     return db.updateRow({
@@ -165,23 +229,59 @@ async function provision({ db, config, xui, userId, deviceHash, clientUuid, exis
       tableId: config.usersQuotaTableId,
       rowId: existingRow.$id,
       data,
+      permissions,
     });
   }
+
   try {
     return await db.createRow({
       databaseId: config.databaseId,
       tableId: config.usersQuotaTableId,
       rowId: userId,
       data,
+      permissions,
     });
   } catch (e) {
     if (!isCode(e, 409)) throw e;
-    // Another concurrent provision for the same user won the race.
-    return findByDeviceHash(db, config, deviceHash);
+    // Another concurrent provision won the race; re-read and validate ownership.
+    const winner =
+      (await findByDeviceHash(db, config, deviceHash)) ??
+      (await findByUserId(db, config, userId));
+    if (!winner) {
+      throw new ApiError(409, 'provision_conflict');
+    }
+    if (winner.deviceHash !== deviceHash) {
+      audit(log, 'provision_race_other_device', { userId, deviceHashPrefix: deviceHash.slice(0, 12) });
+      throw new ApiError(409, 'already_bound_to_other_device');
+    }
+    if (winner.userId !== userId && !config.allowDeviceRebind) {
+      audit(log, 'provision_race_other_user', { userId, deviceHashPrefix: deviceHash.slice(0, 12) });
+      throw new ApiError(409, 'device_already_bound');
+    }
+    return winner;
   }
 }
 
-export { findByDeviceHash };
+export { findByDeviceHash, findByUserId };
+
+/** Looks up an existing users_quota row by userId (direct rowId lookup + index fallback). */
+async function findByUserId(db, config, userId) {
+  try {
+    return await db.getRow({
+      databaseId: config.databaseId,
+      tableId: config.usersQuotaTableId,
+      rowId: userId,
+    });
+  } catch (e) {
+    if (!isCode(e, 404)) throw e;
+  }
+  const { rows } = await db.listRows({
+    databaseId: config.databaseId,
+    tableId: config.usersQuotaTableId,
+    queries: [Query.equal('userId', userId), Query.limit(1)],
+  });
+  return rows[0] ?? null;
+}
 
 /** Looks up an existing users_quota row by its unique deviceHash index. */
 async function findByDeviceHash(db, config, deviceHash) {
@@ -193,25 +293,13 @@ async function findByDeviceHash(db, config, deviceHash) {
   return rows[0] ?? null;
 }
 
-function parseBody(req) {
-  const text = typeof req.bodyText === 'string' ? req.bodyText : String(req.bodyRaw ?? '');
-  if (!text.trim()) return {};
-  try {
-    const decoded = JSON.parse(text);
-    if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) return decoded;
-  } catch {
-    // fall through
-  }
-  throw new ApiError(400, 'invalid_json');
-}
-
 function view(row) {
-  const links = JSON.parse(row.v2rayLinks);
+  const links = typeof row.v2rayLinks === 'string' ? JSON.parse(row.v2rayLinks) : row.v2rayLinks;
   return {
     remainingBytes: Math.max(0, Number(row.totalBytes) - Number(row.usedBytes)),
     totalBytes: Number(row.totalBytes),
     bonusQuotaBytes: Number(row.bonusQuotaBytes ?? 0),
-    v2rayLinks: links,
+    v2rayLinks: Array.isArray(links) ? links : [],
     configVersion: Number(row.configVersion),
     lastResetAt: row.lastResetAt ?? null,
   };

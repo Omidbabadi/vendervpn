@@ -3,9 +3,10 @@
  * (Asia/Tehran). Uses the runtime's ICU tz data instead of a hardcoded
  * +03:30, so a future DST change only needs a runtime update.
  *
- * A quota day is { key, iso, resetsAt }:
+ * A quota day is { key, iso, startsAt, resetsAt }:
  *   key      yyyyMMdd as a number (e.g. 20261126), sortable and cheap to index
  *   iso      'yyyy-MM-dd', what the app shows and caches
+ *   startsAt Date (UTC instant) when this day began (00:00:00 local)
  *   resetsAt Date (UTC instant) when this day ends and the quota resets
  */
 export class QuotaClock {
@@ -36,13 +37,14 @@ export class QuotaClock {
     return {
       key: p.year * 10000 + p.month * 100 + p.day,
       iso: `${p.year}-${pad(p.month)}-${pad(p.day)}`,
+      startsAt: new Date(this.#localMidnightUtc(p.year, p.month, p.day)),
       resetsAt: new Date(
         this.#localMidnightUtc(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate()),
       ),
     };
   }
 
-  /** Day key `days` before today, used by the cleanup job. */
+  /** Day key `days` before today, used by cleanup/reporting jobs. */
   keyDaysAgo(days) {
     return this.dayOf(new Date(this.now().getTime() - days * 86_400_000)).key;
   }
