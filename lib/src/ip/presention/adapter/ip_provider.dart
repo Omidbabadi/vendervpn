@@ -46,6 +46,11 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
   final _getIpInfo = sl<GetIpInfo>();
   final _cacheHelper = sl<CacheHelper>();
 
+  /// Monotonic counter incremented on every tunnel lookup and disconnect so
+  /// stale `lookupAfterTun` results arriving after `onTunDisconnected()` (or
+  /// a newer connection) are cleanly discarded.
+  int _generation = 0;
+
   @override
   IpSessionState build() {
     // After a restart with the tunnel still up, a "before TUN" lookup would go
@@ -61,9 +66,10 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
 
   /// Looks up the user's real IP and country BEFORE TUN is activated (or after disconnect).
   Future<void> lookupBeforeTun() async {
+    final gen = _generation;
     state = state.copyWith(isLoading: true);
     final result = await _getIpInfo(const GetIpInfoParams.direct());
-    if (!ref.mounted) return;
+    if (!ref.mounted || gen != _generation) return;
     result.fold(
       (failure) {
         appLog('lookupBeforeTun failed: ${failure.message}');
@@ -75,17 +81,21 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
 
   /// Looks up the connected tunnel exit IP and country AFTER TUN is activated.
   Future<void> lookupAfterTun(Config activeConfig) async {
+    final gen = ++_generation;
     state = state.copyWith(clearAfterTun: true, isLoading: true);
     try {
       // Allow the V2Ray core & local HTTP proxy inbound (`127.0.0.1:10809`) to start listening
       await Future<void>.delayed(const Duration(milliseconds: 900));
+      if (!ref.mounted || gen != _generation) return;
       final httpPort = _extractHttpInboundPort(activeConfig.configjson);
 
       IpInfo? info;
       for (var attempt = 0; attempt < 3; attempt++) {
+        if (!ref.mounted || gen != _generation) return;
         final result = await _getIpInfo(
           GetIpInfoParams(localHttpProxyPort: httpPort, isTunnel: true),
         );
+        if (!ref.mounted || gen != _generation) return;
         final candidate = result.fold((failure) {
           appLog(
             'lookupAfterTun attempt ${attempt + 1} failed: ${failure.message}',
@@ -104,14 +114,12 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
         }
       }
 
+      if (!ref.mounted || gen != _generation) return;
+
       if (info == null) {
-        if (ref.mounted) {
-          state = state.copyWith(isLoading: false);
-        }
+        state = state.copyWith(isLoading: false);
         return;
       }
-
-      if (!ref.mounted) return;
 
       final hasCountry = CoreUtils.isValidCountryCode(info.countryCode);
       if (hasCountry) {
@@ -120,7 +128,7 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
           info.countryCode,
         );
       }
-      if (!ref.mounted) return;
+      if (!ref.mounted || gen != _generation) return;
 
       // Update the active Config with the verified tunnel exit IP & Country Code
       final updatedConfig = activeConfig.copyWith(
@@ -133,6 +141,7 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
             .read(currentConfigProvider.notifier)
             .setCurrentConfig(updatedConfig);
       }
+      if (!ref.mounted || gen != _generation) return;
 
       // Also update in cloud/local lists so node tiles display the resolved country flag & endpoint IP
       final cloudList = ref.read(currentConfigsListProvider);
@@ -153,17 +162,19 @@ class IpSessionNotifier extends Notifier<IpSessionState> {
               );
         }
       }
+      if (!ref.mounted || gen != _generation) return;
 
       state = state.copyWith(afterTun: info, isLoading: false);
     } catch (e) {
       appLog('lookupAfterTun failed: $e');
-      if (!ref.mounted) return;
+      if (!ref.mounted || gen != _generation) return;
       state = state.copyWith(isLoading: false);
     }
   }
 
   /// Called when TUN is deactivated so we clear the tunnel IP and re-verify the user's real IP.
   Future<void> onTunDisconnected() async {
+    ++_generation;
     state = state.copyWith(clearAfterTun: true, isLoading: true);
     await lookupBeforeTun();
   }

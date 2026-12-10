@@ -20,4 +20,8 @@ abstract class CloudNodeRepo {
   /// TEMPORARY test grant of the rewarded-ad bonus (no ad verification),
   /// via `quota-manager`.
   ResultFuture<CloudNodeProfile> addTestRewardBonus();
+
+  /// Returns the signed-in Appwrite user ID bound to this device (used for
+  /// AdMob Server-Side Verification), or null if unavailable.
+  Future<String?> getUserId();
 }

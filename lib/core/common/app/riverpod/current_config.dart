@@ -31,4 +31,9 @@ class CurrentConfig extends _$CurrentConfig {
       ref.read(selectedCloudLocationProvider.notifier).select(null);
     }
   }
+
+  Future<void> clearCurrentConfig() async {
+    await cacheHelper.clearId();
+    state = null;
+  }
 }

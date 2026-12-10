@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vendervpn/core/common/singelton/core.dart';
 import 'package:vendervpn/core/extensions/string_ext.dart';
 import 'package:vendervpn/core/extensions/theme_mode_ext.dart';
+import 'package:vendervpn/core/utils/stable_hash.dart';
 
 class CacheHelper {
   const CacheHelper(this._pref);
@@ -112,7 +113,15 @@ class CacheHelper {
   Map<String, dynamic>? _readMap(String key) {
     final raw = _pref.getString(key);
     if (raw == null || raw.isEmpty) return null;
-    return Map<String, dynamic>.from(json.decode(raw) as Map);
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {
+      // Corrupt persisted JSON must never crash app startup.
+    }
+    return null;
   }
 
   int? get cloudTrafficCounted => _pref.getInt(_cloudTrafficCounted);
@@ -129,11 +138,7 @@ class CacheHelper {
     await _pref.setString(_cloudUsageQuota, json.encode(quota));
   }
 
-  Map<String, dynamic>? get cloudUsageQuota {
-    final raw = _pref.getString(_cloudUsageQuota);
-    if (raw == null || raw.isEmpty) return null;
-    return Map<String, dynamic>.from(json.decode(raw) as Map);
-  }
+  Map<String, dynamic>? get cloudUsageQuota => _readMap(_cloudUsageQuota);
 
   Future<void> cacheUserAllowedUsage(String usage) async {
     await _pref.setString(_userAllowedUsage, usage);
@@ -153,7 +158,18 @@ class CacheHelper {
   List<Map<String, dynamic>> get configs {
     final list = _pref.getStringList(_configs);
     if (list == null) return [];
-    return list.map((e) => Map<String, dynamic>.from(json.decode(e))).toList();
+    final result = <Map<String, dynamic>>[];
+    for (final item in list) {
+      try {
+        final decoded = json.decode(item);
+        if (decoded is Map) {
+          result.add(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {
+        // Skip corrupt entries instead of crashing startup.
+      }
+    }
+    return result;
   }
 
   Future<void> cacheLocalConfigs(List<Map<String, String>> configs) async {
@@ -164,7 +180,18 @@ class CacheHelper {
   List<Map<String, dynamic>> get localConfigs {
     final list = _pref.getStringList(_localConfigs);
     if (list == null) return [];
-    return list.map((e) => Map<String, dynamic>.from(json.decode(e))).toList();
+    final result = <Map<String, dynamic>>[];
+    for (final item in list) {
+      try {
+        final decoded = json.decode(item);
+        if (decoded is Map) {
+          result.add(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {
+        // Skip corrupt entries instead of crashing startup.
+      }
+    }
+    return result;
   }
 
   Future<void> cacheSubscriptions(List<Map<String, dynamic>> subs) async {
@@ -187,11 +214,12 @@ class CacheHelper {
         // Legacy plain URL entry
       }
       if (raw.trim().isNotEmpty) {
-        final uri = Uri.tryParse(raw.trim());
+        final trimmed = raw.trim();
+        final uri = Uri.tryParse(trimmed);
         result.add({
-          'id': 'sub_${raw.trim().hashCode.abs()}',
+          'id': 'sub_${stableHashHex(trimmed)}',
           'name': uri?.host.isNotEmpty == true ? uri!.host : 'Subscription',
-          'url': raw.trim(),
+          'url': trimmed,
           'intervalHours': 6,
           'lastUpdated': DateTime.now().toIso8601String(),
         });
@@ -225,6 +253,10 @@ class CacheHelper {
 
   Future<void> cacheId(String id) async {
     await _pref.setString(_urlKey, id);
+  }
+
+  Future<void> clearId() async {
+    await _pref.remove(_urlKey);
   }
 
   Future<void> cacheIsFirstTimer(bool firstTime) async {

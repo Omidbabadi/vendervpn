@@ -16,13 +16,30 @@ import 'package:vendervpn/src/usage_quota/domain/repo/cloud_session_meter.dart';
 /// Cloud nodes: gated by today's quota, followed by an ad once the tunnel is
 /// up, and metered while connected.
 class CloudConnectStrategy implements ConnectStrategy {
-  CloudConnectStrategy(this._ref, this._meter);
+  CloudConnectStrategy(
+    this._ref,
+    this._meter, {
+    List<Duration>? ssvPollBackoff,
+  }) : _ssvPollBackoff = ssvPollBackoff ?? defaultSsvPollBackoff;
 
   final Ref _ref;
   final CloudSessionMeter _meter;
+  final List<Duration> _ssvPollBackoff;
 
   /// The connection being metered, while tracking.
   ConnectionHost? _host;
+
+  /// Bounded temporary allowance used ONLY while loading/watching a rewarded ad
+  /// when today's quota is exhausted (never 1 byte, which kills the ad fetch).
+  static const int rewardedAdLoadingAllowanceBytes = 15 * 1024 * 1024;
+
+  static const List<Duration> defaultSsvPollBackoff = [
+    Duration(milliseconds: 1500),
+    Duration(milliseconds: 2000),
+    Duration(milliseconds: 2000),
+    Duration(milliseconds: 2000),
+    Duration(milliseconds: 2000),
+  ];
 
   static const _freshFor = Duration(minutes: 2);
   static const _connectCheckTimeout = Duration(seconds: 8);
@@ -67,16 +84,21 @@ class CloudConnectStrategy implements ConnectStrategy {
   /// A backstop for the Dart-side check, which can't run while the app is
   /// suspended or killed.
   ///
-  /// With [watchRewardedAd] the quota is used up when we connect and the
-  /// bonus is only added once the ad finishes (or the tunnel is torn down).
-  /// Since the bonus amount isn't known client-side ahead of the grant, this
-  /// just lets the plugin run a little past zero; the real cutoff is
-  /// `_cloudProfile.isExhausted` checked after every traffic tick.
+  /// When [watchRewardedAd] is true (quota exhausted and user chose to watch a
+  /// rewarded ad), we grant a bounded 15 MB temporary allowance ONLY for the
+  /// ad-loading phase so AdMob can fetch and play the video ad. Once SSV
+  /// credits the bonus, `ConnectionAdapter` restarts V2Ray with the updated
+  /// real `remainingBytes` traffic limit.
   @override
   int trafficLimit({required bool watchRewardedAd}) {
     final profile = _cloudProfile;
     final baseRemaining =
         profile.isKnown ? profile.remainingBytes.clamp(0, profile.totalBytes) : 0;
+    if (watchRewardedAd) {
+      return baseRemaining > rewardedAdLoadingAllowanceBytes
+          ? baseRemaining
+          : rewardedAdLoadingAllowanceBytes;
+    }
     // 0 means "no limit" to the plugin, so never pass it for a cloud node.
     return baseRemaining > 0 ? baseRemaining : 1;
   }
@@ -213,37 +235,90 @@ class CloudConnectStrategy implements ConnectStrategy {
 
   // ─── Ad gates (the tunnel is already up) ───
 
-  /// Passes only if the user finished the ad and the server added the bonus.
+  /// Passes only if the user finished the ad and the server credited the bonus
+  /// via Google AdMob Server-Side Verification (`GET /ssv-webhook`).
   Future<AdStep> _runRewardedAdGate(ConnectAttempt attempt) async {
+    final beforeProfile = _cloudProfile;
+
+    // Debug-only override (`--dart-define=FAKE_REWARDED_ADS=true` in debug).
+    if (kFakeRewardedAds) {
+      final error = await _cloudNode.grantRewardBonus();
+      if (!attempt.isLive) return const AdStep.failed();
+      return switch (error) {
+        null => const AdStep.passed(),
+        RewardBonusError.capReached => const AdStep.failed(
+          ConnectionErrorCode.rewardCapReached,
+        ),
+        RewardBonusError.disabled => const AdStep.failed(
+          ConnectionErrorCode.rewardDisabled,
+        ),
+        RewardBonusError.failed => const AdStep.failed(
+          ConnectionErrorCode.rewardFailed,
+        ),
+      };
+    }
+
+    final userId = await _cloudNode.getUserId();
+    if (!attempt.isLive) return const AdStep.failed();
+    if (userId == null || userId.isEmpty) {
+      return const AdStep.failed(ConnectionErrorCode.rewardFailed);
+    }
+
     final ads = _ref.read(admobAdapterProvider.notifier);
 
-    final isLoaded = await ads.loadRewardedAd();
+    final isLoaded = await ads.loadRewardedAd(
+      userId: userId,
+      customData: 'quota_bonus',
+    );
     if (!attempt.isLive) return const AdStep.failed();
-    if (!isLoaded || attempt.abortedByUser) return const AdStep.failed();
+    if (!isLoaded || attempt.abortedByUser) {
+      return const AdStep.failed(ConnectionErrorCode.rewardFailed);
+    }
 
     // Leaving the app while a full-screen ad is open is expected,
     // so don't treat it as the user abandoning the connection.
     attempt.adShowingFullScreen = true;
     final earnedReward = await ads.showRewardedAd();
     attempt.adShowingFullScreen = false;
-    if (!attempt.isLive || !earnedReward) return const AdStep.failed();
-
-    // The server grants the bonus; if it refuses (daily cap) or can't be
-    // reached, the tunnel is torn down and the reason shown.
-    final error = await _cloudNode.grantRewardBonus();
     if (!attempt.isLive) return const AdStep.failed();
-    return switch (error) {
-      null => const AdStep.passed(),
-      RewardBonusError.capReached => const AdStep.failed(
-        ConnectionErrorCode.rewardCapReached,
-      ),
-      RewardBonusError.disabled => const AdStep.failed(
-        ConnectionErrorCode.rewardDisabled,
-      ),
-      RewardBonusError.failed => const AdStep.failed(
-        ConnectionErrorCode.rewardFailed,
-      ),
-    };
+    if (!earnedReward) {
+      return const AdStep.failed(ConnectionErrorCode.adNotCompleted);
+    }
+
+    // Poll `CloudNodeAdapter.refresh()` waiting for Google AdMob SSV
+    // (`GET /ssv-webhook`) to credit `bonusQuotaBytes` in `users_quota`.
+    final credited = await _pollForSsvCredit(
+      attempt,
+      beforeBonusBytes: beforeProfile.bonusQuotaBytes,
+      beforeRemainingBytes: beforeProfile.remainingBytes,
+    );
+    if (!attempt.isLive) return const AdStep.failed();
+    return credited
+        ? const AdStep.passed()
+        : const AdStep.failed(ConnectionErrorCode.rewardFailed);
+  }
+
+  Future<bool> _pollForSsvCredit(
+    ConnectAttempt attempt, {
+    required int beforeBonusBytes,
+    required int beforeRemainingBytes,
+  }) async {
+    for (final delay in _ssvPollBackoff) {
+      if (delay > Duration.zero) {
+        await Future<void>.delayed(delay);
+      }
+      if (!attempt.isLive) return false;
+      await _cloudNode.refresh();
+      if (!attempt.isLive) return false;
+      final updated = _cloudProfile;
+      final hasMoreQuota =
+          updated.bonusQuotaBytes > beforeBonusBytes ||
+          updated.remainingBytes > beforeRemainingBytes;
+      if (updated.remainingBytes > 0 && hasMoreQuota) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Fails only if the user left the app; an ad that fails to load or show

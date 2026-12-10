@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_config.dart';
+import 'package:vendervpn/core/common/app/riverpod/current_configs_list.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/subscription_item.dart';
 import 'package:vendervpn/core/common/entities/subscription_user_info.dart';
 import 'package:vendervpn/core/errors/failures.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
+import 'package:vendervpn/core/utils/stable_hash.dart';
 import 'package:vendervpn/src/configs/domain/usecases/extract_node_links.dart';
 import 'package:vendervpn/src/configs/domain/usecases/fetch_subscription.dart';
 import 'package:vendervpn/src/configs/domain/usecases/fetch_subscription_info.dart';
@@ -49,11 +51,13 @@ class SubscriptionsList extends Notifier<List<SubscriptionItem>> {
     final fallbackName =
         (uri != null && uri.host.isNotEmpty) ? uri.host : 'Subscription';
     final cleanName = name.trim().isNotEmpty ? name.trim() : fallbackName;
-    final id = 'sub_${cleanUrl.hashCode.abs()}';
+    final deterministicId = 'sub_${stableHashHex(cleanUrl)}';
 
+    String id = deterministicId;
     SubscriptionUserInfo? previousUserInfo;
     for (final s in state) {
-      if (s.id == id || s.url == cleanUrl) {
+      if (s.url == cleanUrl || s.id == deterministicId) {
+        id = s.id;
         previousUserInfo = s.userInfo;
         break;
       }
@@ -130,7 +134,19 @@ class LocalConfigsList extends Notifier<List<Config>> {
   final _fetchSubscription = sl<FetchSubscription>();
   final _fetchSubscriptionInfo = sl<FetchSubscriptionInfo>();
   Timer? _autoSyncTimer;
+  Timer? _pingPersistDebounce;
   bool _isCheckingAutoSync = false;
+
+  /// Canonical immutable `importedFrom` tag for nodes belonging to [sub].
+  static String subscriptionTag(SubscriptionItem sub) => 'sub:${sub.id}';
+
+  /// Legacy name-based tag written by older versions (kept for migration/lookup).
+  static String legacySubscriptionTag(SubscriptionItem sub) =>
+      'sub:${sub.name}';
+
+  static bool belongsToSubscription(Config config, SubscriptionItem sub) =>
+      config.importedFrom == subscriptionTag(sub) ||
+      config.importedFrom == legacySubscriptionTag(sub);
 
   @override
   List<Config> build() {
@@ -149,6 +165,7 @@ class LocalConfigsList extends Notifier<List<Config>> {
     );
     ref.onDispose(() {
       _autoSyncTimer?.cancel();
+      _pingPersistDebounce?.cancel();
     });
   }
 
@@ -227,7 +244,8 @@ class LocalConfigsList extends Notifier<List<Config>> {
       userInfo: fetched.userInfo,
     );
 
-    final sourceTag = 'sub:${subItem.name}';
+    final sourceTag = subscriptionTag(subItem);
+    final legacyTag = legacySubscriptionTag(subItem);
     final parsedModels = await _parse(
       links: fetched.links,
       importedFrom: sourceTag,
@@ -237,6 +255,7 @@ class LocalConfigsList extends Notifier<List<Config>> {
 
     await _replaceSubscriptionNodesAndPersist(
       sourceTag: sourceTag,
+      legacySourceTag: legacyTag,
       newModels: parsedModels,
     );
     return parsedModels.length;
@@ -247,7 +266,8 @@ class LocalConfigsList extends Notifier<List<Config>> {
     final fetched = await _fetch(sub.url);
     if (fetched.links.isEmpty) return 0;
 
-    final sourceTag = 'sub:${sub.name}';
+    final sourceTag = subscriptionTag(sub);
+    final legacyTag = legacySubscriptionTag(sub);
     final parsedModels = await _parse(
       links: fetched.links,
       importedFrom: sourceTag,
@@ -258,17 +278,19 @@ class LocalConfigsList extends Notifier<List<Config>> {
     await subsNotifier.markUpdated(sub.id, userInfo: fetched.userInfo);
     await _replaceSubscriptionNodesAndPersist(
       sourceTag: sourceTag,
+      legacySourceTag: legacyTag,
       newModels: parsedModels,
     );
     return parsedModels.length;
   }
 
   Future<void> removeSubscriptionAndNodes(SubscriptionItem sub) async {
-    final sourceTag = 'sub:${sub.name}';
     await ref.read(subscriptionsListProvider.notifier).removeById(sub.id);
-    final remaining = state.where((c) => c.importedFrom != sourceTag).toList();
+    final remaining =
+        state.where((c) => !belongsToSubscription(c, sub)).toList();
     state = remaining;
     await _persistState(remaining);
+    await _reconcileCurrentConfig(remaining);
   }
 
   /// Throws [NodeImportException] when the download fails.
@@ -298,12 +320,16 @@ class LocalConfigsList extends Notifier<List<Config>> {
 
   Future<void> _replaceSubscriptionNodesAndPersist({
     required String sourceTag,
+    String? legacySourceTag,
     required List<Config> newModels,
   }) async {
-    // Keep nodes from other sources; replace nodes belonging to this subscription.
-    // Keyed by id (scoped per source), so a link shared with another
-    // subscription or a direct import is never stolen from it.
-    final retained = state.where((c) => c.importedFrom != sourceTag).toList();
+    bool isSameSubscription(Config c) =>
+        c.importedFrom == sourceTag ||
+        (legacySourceTag != null && c.importedFrom == legacySourceTag);
+
+    // Keep nodes from other sources; replace nodes belonging to this subscription
+    // (including any legacy name-keyed nodes migrating to immutable `sub:<id>`).
+    final retained = state.where((c) => !isSameSubscription(c)).toList();
     final existingById = <String, Config>{for (final c in retained) c.id: c};
     for (final model in newModels) {
       existingById[model.id] = model;
@@ -323,17 +349,21 @@ class LocalConfigsList extends Notifier<List<Config>> {
     }
 
     // If the selected node belonged to this subscription, re-point the
-    // selection at its refreshed copy (ids may change, e.g. legacy unscoped
-    // ids migrating to per-subscription ids).
-    if (current.importedFrom == sourceTag &&
-        !merged.any((c) => c.id == current.id)) {
+    // selection at its refreshed copy (ids may change when migrating from
+    // legacy unscoped/name-scoped ids), or reconcile if removed upstream.
+    if (isSameSubscription(current) && !merged.any((c) => c.id == current.id)) {
+      var repointed = false;
       for (final model in newModels) {
         if (model.uri == current.uri) {
           await ref
               .read(currentConfigProvider.notifier)
               .setCurrentConfig(model);
+          repointed = true;
           break;
         }
+      }
+      if (!repointed) {
+        await _reconcileCurrentConfig(merged);
       }
     }
   }
@@ -358,12 +388,35 @@ class LocalConfigsList extends Notifier<List<Config>> {
     final updated = state.where((c) => c.id != id).toList();
     state = updated;
     await _persistState(updated);
+    await _reconcileCurrentConfig(updated);
   }
 
   Future<void> clearAll() async {
     state = [];
     await _persistState(const []);
     await ref.read(subscriptionsListProvider.notifier).clearAll();
+    await _reconcileCurrentConfig(const []);
+  }
+
+  /// Ensures `currentConfigProvider` never points to a deleted local node or
+  /// removed subscription: repoints to another local/cloud node or clears it.
+  Future<void> _reconcileCurrentConfig(List<Config> remainingLocal) async {
+    if (!ref.mounted) return;
+    final current = ref.read(currentConfigProvider);
+    if (current == null || current.isCloud) return;
+    if (remainingLocal.any((c) => c.id == current.id)) return;
+
+    final currentNotifier = ref.read(currentConfigProvider.notifier);
+    if (remainingLocal.isNotEmpty) {
+      await currentNotifier.setCurrentConfig(remainingLocal.first);
+      return;
+    }
+    final cloudConfigs = ref.read(currentConfigsListProvider);
+    if (cloudConfigs.isNotEmpty) {
+      await currentNotifier.setCurrentConfig(cloudConfigs.first);
+      return;
+    }
+    await currentNotifier.clearCurrentConfig();
   }
 
   void updateConfigPing(String id, int ping) {
@@ -372,7 +425,12 @@ class LocalConfigsList extends Notifier<List<Config>> {
         if (config.id == id) config.copyWith(ping: ping) else config,
     ];
     state = updated;
-    _persistState(updated);
+    // Debounce persistence so "Ping All" batches into a single SharedPreferences
+    // write instead of N concurrent full-list writes.
+    _pingPersistDebounce?.cancel();
+    _pingPersistDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (ref.mounted) unawaited(_persistState(state));
+    });
   }
 
   Future<void> updateConfigEndpoint(

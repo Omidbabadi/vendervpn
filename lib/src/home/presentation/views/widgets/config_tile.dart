@@ -30,6 +30,15 @@ class ConfigTile extends ConsumerWidget {
   final bool isLocal;
   final bool isFastest;
 
+  String _subscriptionBadgeLabel(WidgetRef ref, String importedFrom) {
+    final suffix = importedFrom.substring(4);
+    final subs = ref.watch(subscriptionsListProvider);
+    for (final sub in subs) {
+      if (sub.id == suffix || sub.name == suffix) return sub.name;
+    }
+    return suffix;
+  }
+
   Future<void> _testPing(WidgetRef ref) async {
     final pingingSet = ref.read(pingingNodeIdsProvider);
     if (pingingSet.contains(config.id)) return;
@@ -181,7 +190,7 @@ class ConfigTile extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            config.importedFrom.substring(4),
+                            _subscriptionBadgeLabel(ref, config.importedFrom),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(

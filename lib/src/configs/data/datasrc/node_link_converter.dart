@@ -4,6 +4,7 @@ import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
+import 'package:vendervpn/core/utils/stable_hash.dart';
 import 'package:vendervpn/core/utils/v2ray_import_helper.dart';
 import 'package:vendervpn/src/configs/data/models/config_model.dart';
 
@@ -58,7 +59,7 @@ class NodeLinkConverter {
     if (uri.isEmpty) throw const FormatException('Saved node has no link');
     final parser = V2ray.parseFromURL(uri);
     final fullJson = buildFullConfigurationWithHttpInbound(parser);
-    final id = e['id'] as String? ?? 'local_${uri.hashCode.abs()}';
+    final id = e['id'] as String? ?? 'local_${stableHashHex(uri)}';
     final remark = e['remark'] as String? ?? parser.remark;
     final rawServerIp = e['serverIp'] as String?;
     return Config(
@@ -134,8 +135,8 @@ class NodeLinkConverter {
                 : idScope != null
                 // Scope the id to its source (e.g. a subscription) so the same
                 // link in two subscriptions yields two distinct nodes.
-                ? 'local_${'$idScope|$rawLink'.hashCode.abs()}'
-                : 'local_${rawLink.hashCode.abs()}';
+                ? 'local_${stableHashHex('$idScope|$rawLink')}'
+                : 'local_${stableHashHex(rawLink)}';
         final remark =
             parser.remark.trim().isNotEmpty
                 ? parser.remark.trim()

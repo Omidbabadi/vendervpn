@@ -10,6 +10,8 @@ abstract class ConnectionRepo {
     bool proxyOnly,
     List<String>? bypassSubnets,
     List<String>? blockedApps, {
+    List<String>? allowedApplications,
+    bool excludeSelf = false,
     int trafficLimitBytes = 0,
   });
   Future disconnect();

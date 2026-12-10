@@ -9,6 +9,7 @@ import 'package:vendervpn/core/common/app/riverpod/current_config.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_configs_list.dart';
 import 'package:vendervpn/core/common/app/riverpod/local_configs_list.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
+import 'package:vendervpn/src/configs/domain/usecases/get_cached_configs.dart';
 import 'package:vendervpn/src/configs/domain/usecases/get_configs.dart';
 
 import '../../../../../core/services/injection_container.dart';
@@ -23,10 +24,12 @@ class ConfigsAdapter extends _$ConfigsAdapter {
   @override
   ConfigsState build() {
     _getConfigs = sl<GetConfigs>();
+    _getCachedConfigs = sl<GetCachedConfigs>();
     return ConfigsInitial();
   }
 
   late GetConfigs _getConfigs;
+  late GetCachedConfigs _getCachedConfigs;
   final _cacheHelper = sl<CacheHelper>();
 
   Future<void> getConfigs() async {
@@ -34,9 +37,32 @@ class ConfigsAdapter extends _$ConfigsAdapter {
     state = const ConfigsLoading();
     final result = await _getConfigs.call();
     if (!ref.mounted) return;
-    result.fold(
-      (l) {
+    await result.fold(
+      (l) async {
+        // Offline / provisioning failure fallback: serve previously cached
+        // cloud configs first, then user-imported local configs.
+        final cachedResult = await _getCachedConfigs.call();
+        if (!ref.mounted) return;
+        final cachedCloud = cachedResult.fold(
+          (_) => const <Config>[],
+          (configs) => configs,
+        );
         final localConfigs = ref.read(localConfigsListProvider);
+
+        if (cachedCloud.isNotEmpty) {
+          ref.read(currentConfigsListProvider.notifier).setConfigs(cachedCloud);
+          final allAvailable = [...cachedCloud, ...localConfigs];
+          final selected = allAvailable.firstWhere(
+            (c) => c.id == _cacheHelper.id,
+            orElse: () => allAvailable.first,
+          );
+          ref
+              .read(currentConfigProvider.notifier)
+              .getCachedSelctedConfig(selected);
+          state = ConfigsLoaded(cachedCloud);
+          return;
+        }
+
         if (localConfigs.isNotEmpty) {
           final selectedLocal = localConfigs.firstWhere(
             (c) => c.id == _cacheHelper.id,
@@ -50,7 +76,7 @@ class ConfigsAdapter extends _$ConfigsAdapter {
         }
         state = ConfigsError(l.message);
       },
-      (r) {
+      (r) async {
         ref.read(currentConfigsListProvider.notifier).setConfigs(r);
         final localConfigs = ref.read(localConfigsListProvider);
         final allAvailable = [...r, ...localConfigs];

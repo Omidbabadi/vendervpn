@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_provider.dart';
@@ -14,6 +15,9 @@ class CdnThroughputTester {
   static const Duration _connectTimeout = Duration(seconds: 3);
   static const Duration _downloadTimeout = Duration(seconds: 5);
   static const int _targetBytes = 200000;
+  static const int _maxHeaderBytes = 8192;
+
+  static final RegExp _http200StatusLine = RegExp(r'^HTTP/1\.[01]\s+200\b');
 
   /// Measures each of [ips] in order and returns kbps per IP (null where the
   /// download failed). [onMeasured] fires after every IP.
@@ -31,7 +35,7 @@ class CdnThroughputTester {
   }
 
   /// Downloads the provider's probe file through [ip] and returns kilobits
-  /// per second, or null on failure.
+  /// per second, or null on failure (including non-200 HTTP responses).
   Future<double?> measure(String ip, CdnProvider provider) async {
     Socket? raw;
     SecureSocket? secure;
@@ -52,13 +56,48 @@ class CdnThroughputTester {
       );
       await secure.flush();
 
-      var totalBytes = 0;
+      var headersComplete = false;
+      var statusOk = false;
+      final headerBuffer = <int>[];
+      var bodyBytes = 0;
+
       final finished = Completer<void>();
       void finish() => finished.isCompleted ? null : finished.complete();
       final subscription = secure.listen(
         (chunk) {
-          totalBytes += chunk.length;
-          if (totalBytes >= _targetBytes) finish();
+          if (!headersComplete) {
+            headerBuffer.addAll(chunk);
+            final headerEnd = _findHeaderEnd(headerBuffer);
+            if (headerEnd < 0) {
+              if (headerBuffer.length > _maxHeaderBytes) {
+                finish();
+              }
+              return;
+            }
+            headersComplete = true;
+            final headerText = ascii.decode(
+              headerBuffer.sublist(0, headerEnd),
+              allowInvalid: true,
+            );
+            final firstLineEnd = headerText.indexOf('\r\n');
+            final statusLine =
+                firstLineEnd >= 0
+                    ? headerText.substring(0, firstLineEnd)
+                    : headerText;
+            statusOk = _http200StatusLine.hasMatch(statusLine.trim());
+            if (!statusOk) {
+              finish();
+              return;
+            }
+            // Count only body bytes following `\r\n\r\n`.
+            final remainder = headerBuffer.length - (headerEnd + 4);
+            if (remainder > 0) bodyBytes += remainder;
+            headerBuffer.clear();
+          } else {
+            bodyBytes += chunk.length;
+          }
+
+          if (bodyBytes >= _targetBytes) finish();
         },
         onDone: finish,
         onError: (_) => finish(),
@@ -67,14 +106,28 @@ class CdnThroughputTester {
       await subscription.cancel();
       stopwatch.stop();
 
+      if (!headersComplete || !statusOk) return null;
       final seconds = stopwatch.elapsedMilliseconds / 1000;
-      if (seconds <= 0 || totalBytes <= 0) return null;
-      return (totalBytes * 8 / 1000) / seconds;
+      if (seconds <= 0 || bodyBytes <= 0) return null;
+      return (bodyBytes * 8 / 1000) / seconds;
     } catch (_) {
       return null;
     } finally {
       unawaited(secure?.close().catchError((_) {}));
       raw?.destroy();
     }
+  }
+
+  /// Returns the byte offset of `\r\n\r\n` in [bytes], or -1 if not found yet.
+  static int _findHeaderEnd(List<int> bytes) {
+    for (var i = 0; i <= bytes.length - 4; i++) {
+      if (bytes[i] == 13 &&
+          bytes[i + 1] == 10 &&
+          bytes[i + 2] == 13 &&
+          bytes[i + 3] == 10) {
+        return i;
+      }
+    }
+    return -1;
   }
 }

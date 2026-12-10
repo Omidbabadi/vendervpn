@@ -13,6 +13,7 @@ class CloudNodeProfile extends Equatable {
     required this.configVersion,
     required this.fetchedAt,
     this.bonusQuotaBytes = 0,
+    this.lastResetAt,
   });
 
   const CloudNodeProfile.unknown()
@@ -21,7 +22,8 @@ class CloudNodeProfile extends Equatable {
       v2rayLinks = const <String>[],
       configVersion = 0,
       fetchedAt = null,
-      bonusQuotaBytes = 0;
+      bonusQuotaBytes = 0,
+      lastResetAt = null;
 
   final int remainingBytes;
   final int totalBytes;
@@ -30,6 +32,9 @@ class CloudNodeProfile extends Equatable {
 
   /// Sum of rewarded-ad bonuses granted so far (part of [totalBytes]).
   final int bonusQuotaBytes;
+
+  /// Timestamp of the last daily quota reset reported by the server, if any.
+  final DateTime? lastResetAt;
 
   /// The device clock when this snapshot arrived; null if never fetched.
   final DateTime? fetchedAt;
@@ -46,6 +51,7 @@ class CloudNodeProfile extends Equatable {
     configVersion: configVersion,
     fetchedAt: fetchedAt,
     bonusQuotaBytes: bonusQuotaBytes,
+    lastResetAt: lastResetAt,
   );
 
   Map<String, dynamic> toCache() => {
@@ -55,10 +61,12 @@ class CloudNodeProfile extends Equatable {
     'configVersion': configVersion,
     'fetchedAt': fetchedAt?.toIso8601String(),
     'bonusQuotaBytes': bonusQuotaBytes,
+    if (lastResetAt != null) 'lastResetAt': lastResetAt!.toIso8601String(),
   };
 
   factory CloudNodeProfile.fromCache(Map<String, dynamic> json) {
     final fetchedAtRaw = json['fetchedAt'];
+    final lastResetAtRaw = json['lastResetAt'];
     return CloudNodeProfile(
       remainingBytes: (json['remainingBytes'] as num?)?.toInt() ?? 0,
       totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
@@ -67,16 +75,19 @@ class CloudNodeProfile extends Equatable {
       fetchedAt:
           fetchedAtRaw is String ? DateTime.tryParse(fetchedAtRaw) : null,
       bonusQuotaBytes: (json['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
+      lastResetAt:
+          lastResetAtRaw is String ? DateTime.tryParse(lastResetAtRaw) : null,
     );
   }
 
   /// From the server response: `provision-or-fetch-node`'s
-  /// `{ remainingBytes, totalBytes, v2rayLinks, configVersion }`, or a
-  /// direct `users_quota` row view with the same shape.
+  /// `{ remainingBytes, totalBytes, bonusQuotaBytes, v2rayLinks, configVersion, lastResetAt }`,
+  /// or a direct `users_quota` row view with the same shape.
   factory CloudNodeProfile.fromServer(
     Map<String, dynamic> json, {
     required DateTime fetchedAt,
   }) {
+    final lastResetAtRaw = json['lastResetAt'];
     return CloudNodeProfile(
       remainingBytes: (json['remainingBytes'] as num).toInt(),
       totalBytes: (json['totalBytes'] as num).toInt(),
@@ -84,6 +95,8 @@ class CloudNodeProfile extends Equatable {
       configVersion: (json['configVersion'] as num).toInt(),
       fetchedAt: fetchedAt,
       bonusQuotaBytes: (json['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
+      lastResetAt:
+          lastResetAtRaw is String ? DateTime.tryParse(lastResetAtRaw) : null,
     );
   }
 
@@ -95,5 +108,6 @@ class CloudNodeProfile extends Equatable {
     configVersion,
     fetchedAt,
     bonusQuotaBytes,
+    lastResetAt,
   ];
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dartz/dartz.dart' show Left;
 import 'package:equatable/equatable.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -13,9 +14,16 @@ import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/vpn_service_state.dart';
 import 'package:vendervpn/core/common/entities/vpn_status.dart';
 import 'package:vendervpn/core/common/singelton/core.dart';
+import 'package:vendervpn/core/errors/failures.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
+import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/repo/cdn_scanner_repo.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/usecases/get_connection_mode.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/usecases/resolve_cdn_location.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
 import 'package:vendervpn/src/connection/domain/usecase/connect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/disconnect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/get_service_state.dart';
@@ -24,8 +32,6 @@ import 'package:vendervpn/src/connection/domain/usecase/ping_nodes.dart';
 import 'package:vendervpn/src/connection/domain/usecase/request_permission.dart';
 import 'package:vendervpn/src/connection/domain/usecase/watch_vpn_status.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_error.dart';
-import 'package:vendervpn/src/cdn_scanner/domain/usecases/get_connection_mode.dart';
-import 'package:vendervpn/src/cdn_scanner/domain/usecases/resolve_cdn_location.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategies.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategy.dart';
 import 'package:vendervpn/src/ip/presention/adapter/ip_provider.dart';
@@ -65,7 +71,10 @@ class ConnectionAdapter extends _$ConnectionAdapter
 
     WidgetsBinding.instance.addObserver(this);
     status.addListener(_onServiceStatus);
+    final cdnRepo = sl.isRegistered<CdnScannerRepo>() ? sl<CdnScannerRepo>() : null;
+    cdnRepo?.setDisconnectHandler(_disconnectForCdnScan);
     ref.onDispose(() {
+      cdnRepo?.setDisconnectHandler(null);
       WidgetsBinding.instance.removeObserver(this);
       status.removeListener(_onServiceStatus);
       statusSub.cancel();
@@ -93,6 +102,11 @@ class ConnectionAdapter extends _$ConnectionAdapter
   ConnectAttempt? _attempt;
   bool _isWaitingForAd = false;
   bool _isSettlingStop = false;
+
+  /// Monotonically incremented each time an attempt starts the native tunnel,
+  /// so a cancelled attempt only stops the native service if no newer attempt
+  /// has already taken ownership of the tunnel.
+  int _tunnelOwnerId = 0;
 
   /// Live session status for the UI and the usage meter.
   @override
@@ -286,6 +300,13 @@ class ConnectionAdapter extends _$ConnectionAdapter
   /// [watchRewardedAd]: today's free cloud data is used up and the user
   /// chose to watch a rewarded ad for the server's per-ad bonus.
   Future<void> startConnection({bool watchRewardedAd = false}) async {
+    // Claim the attempt slot IMMEDIATELY so any concurrent startConnection()
+    // or stopConnection() during location ping / CDN scan / quota check
+    // cleanly cancels the earlier call.
+    final attempt = ConnectAttempt(_isLive);
+    _attempt = attempt;
+    _isWaitingForAd = false;
+
     // Show the connecting screen right away: the location ping/CDN scan and
     // the quota check below can take several seconds.
     state = const ConnectionStateConnecting();
@@ -294,23 +315,23 @@ class ConnectionAdapter extends _$ConnectionAdapter
     // lead, the rest follow as fallbacks. Empty = just connect the current
     // config (local node, or no location chosen).
     final attempts = await _buildLocationAttempts();
-    if (!ref.mounted) return;
+    if (!attempt.isLive) return;
     if (attempts.isNotEmpty) {
       await ref
           .read(currentConfigProvider.notifier)
           .setCurrentConfig(attempts.first);
-      if (!ref.mounted) return;
+      if (!attempt.isLive) return;
     }
     final config = ref.read(currentConfigProvider);
     if (config == null) {
       appLog('Error: Config Not Found');
-      state = const ConnectionStateDisconnected();
+      if (attempt.isLive) state = const ConnectionStateDisconnected();
       return;
     }
     final strategy = _strategies.forConfig(config);
 
     final gate = await strategy.beforeConnect(watchRewardedAd: watchRewardedAd);
-    if (!ref.mounted) return;
+    if (!attempt.isLive) return;
     switch (gate) {
       case ConnectGate.quotaExceeded:
         state = const ConnectionStateDisconnected();
@@ -325,10 +346,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
         break;
     }
 
-    final attempt = ConnectAttempt(_isLive);
-    _attempt = attempt;
     _active = strategy;
-    _isWaitingForAd = false;
     state = const ConnectionStateConnecting();
     appLog('[Connect] connecting: ${config.remark} (${config.source.name})');
 
@@ -342,7 +360,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
       appLog('[Connect] VPN permission result: $permitted');
       if (!permitted || !attempt.isLive) {
         appLog('Error: VPN Permission Denied');
-        if (ref.mounted) state = const ConnectionStateDisconnected();
+        if (attempt.isLive) state = const ConnectionStateDisconnected();
         return;
       }
     }
@@ -360,14 +378,16 @@ class ConnectionAdapter extends _$ConnectionAdapter
     }
 
     _isWaitingForAd = true;
-    appLog('[Connect] resolving per-app proxy list');
-    final blockedApps =
+    appLog('[Connect] resolving per-app proxy routing');
+    final routing =
         proxyOnly
-            ? const <String>[]
-            : await ref
-                .read(perAppProxyProvider.notifier)
-                .resolveBlockedAppsForVpn();
-    appLog('[Connect] blocked apps resolved: ${blockedApps.length}');
+            ? const PerAppProxyVpnRouting(excludeSelf: false)
+            : ref.read(perAppProxyProvider.notifier).resolveRoutingForVpn();
+    appLog(
+      '[Connect] routing resolved: blocked=${routing.blockedApps.length} '
+      'allowed=${routing.allowedApplications.length} '
+      'excludeSelf=${routing.excludeSelf}',
+    );
     if (!attempt.isLive) return;
 
     // Try the location's nodes in order; a failed connect (the plugin's
@@ -376,18 +396,23 @@ class ConnectionAdapter extends _$ConnectionAdapter
     final candidates = attempts.isNotEmpty ? attempts : [config];
     Config connected = candidates.first;
     Result<void>? lastResult;
+    final initialTrafficLimit = strategy.trafficLimit(
+      watchRewardedAd: watchRewardedAd,
+    );
+    var myTunnelId = 0;
     for (final candidate in candidates) {
+      myTunnelId = ++_tunnelOwnerId;
       appLog('[Connect] starting core for ${candidate.remark}');
       final result = await _connect.call(
         ConnectionsParams(
-          blockedApps: blockedApps,
-          bypassSubnets: [],
+          blockedApps: routing.blockedApps,
+          allowedApplications: routing.allowedApplications,
+          excludeSelf: routing.excludeSelf,
+          bypassSubnets: const [],
           config: candidate.configjson,
           proxyOnly: proxyOnly,
           remark: candidate.remark,
-          trafficLimitBytes: strategy.trafficLimit(
-            watchRewardedAd: watchRewardedAd,
-          ),
+          trafficLimitBytes: initialTrafficLimit,
         ),
       );
       appLog(
@@ -399,6 +424,9 @@ class ConnectionAdapter extends _$ConnectionAdapter
           '[Connect] attempt no longer live after core start '
           '(mounted=${ref.mounted}, replaced=${!identical(attempt, _attempt)}); abandoning',
         );
+        if (result.isRight() && _tunnelOwnerId == myTunnelId) {
+          await _stopQuietly();
+        }
         return;
       }
       if (attempt.abortedByUser) {
@@ -408,18 +436,22 @@ class ConnectionAdapter extends _$ConnectionAdapter
       }
       lastResult = result;
       if (result.isRight()) {
-        // The plugin's start call returns before the core is known to be
-        // up. With fallbacks available, confirm the service really runs
-        // before settling on this node; the last node is accepted as-is.
-        final isLast = identical(candidate, candidates.last);
-        if (isLast || await _serviceIsUp()) {
-          if (!attempt.isLive) return;
+        // Confirm the native service is really running — even for a single or
+        // last candidate — so broken local configs never transition to Connected.
+        final isUp = await _serviceIsUp();
+        if (!attempt.isLive) {
+          if (_tunnelOwnerId == myTunnelId) await _stopQuietly();
+          return;
+        }
+        if (isUp) {
           connected = candidate;
           break;
         }
-        if (!attempt.isLive) return;
         appLog('Service not running for ${candidate.remark}, trying next node');
         await _stopQuietly();
+        lastResult = const Left(
+          ConnectionFailure(message: 'VPN service failed to start'),
+        );
         continue;
       }
       appLog('Connect failed for ${candidate.remark}, trying next node');
@@ -429,18 +461,33 @@ class ConnectionAdapter extends _$ConnectionAdapter
     // and the session metadata match what is running.
     if (connected.id != config.id && ref.mounted) {
       await ref.read(currentConfigProvider.notifier).setCurrentConfig(connected);
-      if (!attempt.isLive) return;
+      if (!attempt.isLive) {
+        if ((lastResult?.isRight() ?? false) && _tunnelOwnerId == myTunnelId) {
+          await _stopQuietly();
+        }
+        return;
+      }
     }
 
     await lastResult!.fold(
       (failure) async {
         _isWaitingForAd = false;
+        _recordCdnFailureIfApplicable(connected);
         state = ConnectionStateError(
           ConnectionErrorCode.connectFailed,
           detail: failure.message,
         );
       },
-      (_) => _finishConnect(attempt, strategy, connected, watchRewardedAd),
+      (_) => _finishConnect(
+        attempt,
+        strategy,
+        connected,
+        watchRewardedAd,
+        routing: routing,
+        proxyOnly: proxyOnly,
+        appliedTrafficLimit: initialTrafficLimit,
+        tunnelOwnerId: myTunnelId,
+      ),
     );
   }
 
@@ -465,13 +512,49 @@ class ConnectionAdapter extends _$ConnectionAdapter
     }
   }
 
+  /// Called by [CdnScannerRepoImpl] before scanning when a tunnel is active,
+  /// keeping [ConnectionAdapter] state synchronized with the native service.
+  Future<void> _disconnectForCdnScan() async {
+    if (_attempt != null && state is ConnectionStateConnecting) {
+      final strategy = _active;
+      _active = null;
+      strategy?.onStopping();
+      await _disconnect.call();
+      await _cacheHelper.cacheVpnState('DISCONNECTED');
+      if (ref.mounted) {
+        unawaited(ref.read(ipSessionProvider.notifier).onTunDisconnected());
+      }
+      strategy?.onStopped();
+      return;
+    }
+    await stopConnection();
+  }
+
+  void _recordCdnFailureIfApplicable(Config config) {
+    if (!ref.mounted || !config.isCloud) return;
+    if (!sl.isRegistered<CdnProbeDatasrc>()) return;
+    if (!sl<CdnProbeDatasrc>().isCdnCapable(config)) return;
+    if (ref.read(connectionModeProvider) != ConnectionMode.normal) return;
+    final locationCode = CloudLocationGroup.keyFor(config);
+    ref.read(cdnFailureTrackerProvider.notifier).recordFailure(locationCode);
+  }
+
+  void _resetCdnFailuresIfApplicable(Config config) {
+    if (!ref.mounted || !config.isCloud) return;
+    ref.read(cdnFailureTrackerProvider.notifier).reset();
+  }
+
   /// The tunnel is up: run the strategy's ad step, then go connected.
   Future<void> _finishConnect(
     ConnectAttempt attempt,
     ConnectStrategy strategy,
     Config config,
-    bool watchRewardedAd,
-  ) async {
+    bool watchRewardedAd, {
+    required PerAppProxyVpnRouting routing,
+    required bool proxyOnly,
+    required int appliedTrafficLimit,
+    required int tunnelOwnerId,
+  }) async {
     appLog('[Connect] finishing connect for ${config.remark}');
     unawaited(ref.read(ipSessionProvider.notifier).lookupAfterTun(config));
 
@@ -483,6 +566,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
     appLog('[Connect] ad step passed=${adStep.passed}');
     if (!attempt.isLive) {
       appLog('[Connect] attempt no longer live after ad step; abandoning');
+      if (_tunnelOwnerId == tunnelOwnerId) await _stopQuietly();
       return;
     }
     _isWaitingForAd = false;
@@ -498,11 +582,62 @@ class ConnectionAdapter extends _$ConnectionAdapter
       return;
     }
 
+    // After a rewarded ad SSV bonus is credited, restart V2Ray with the real
+    // server-confirmed `remainingBytes` traffic limit (replacing the temporary
+    // ad-loading allowance).
+    if (watchRewardedAd) {
+      final updatedTrafficLimit = strategy.trafficLimit(watchRewardedAd: false);
+      if (updatedTrafficLimit > 0 &&
+          updatedTrafficLimit != appliedTrafficLimit) {
+        appLog(
+          '[Connect] restarting core with updated post-SSV traffic limit: '
+          '$updatedTrafficLimit bytes',
+        );
+        await _stopQuietly();
+        if (!attempt.isLive) return;
+        final restartOwnerId = ++_tunnelOwnerId;
+        final restartResult = await _connect.call(
+          ConnectionsParams(
+            blockedApps: routing.blockedApps,
+            allowedApplications: routing.allowedApplications,
+            excludeSelf: routing.excludeSelf,
+            bypassSubnets: const [],
+            config: config.configjson,
+            proxyOnly: proxyOnly,
+            remark: config.remark,
+            trafficLimitBytes: updatedTrafficLimit,
+          ),
+        );
+        if (!attempt.isLive) {
+          if (restartResult.isRight() && _tunnelOwnerId == restartOwnerId) {
+            await _stopQuietly();
+          }
+          return;
+        }
+        final isUp = restartResult.isRight() && await _serviceIsUp();
+        if (!attempt.isLive) {
+          if (restartResult.isRight() && _tunnelOwnerId == restartOwnerId) {
+            await _stopQuietly();
+          }
+          return;
+        }
+        if (!isUp) {
+          await _stopQuietly();
+          state = const ConnectionStateError(ConnectionErrorCode.connectFailed);
+          return;
+        }
+        tunnelOwnerId = restartOwnerId;
+      }
+    }
+
     // The tunnel can stop during the ad step, and its stop update is
     // ignored while connecting, so ask before showing "connected".
     if (strategy.checksTunnelAfterAdStep) {
       final service = await serviceState();
-      if (!attempt.isLive) return;
+      if (!attempt.isLive) {
+        if (_tunnelOwnerId == tunnelOwnerId) await _stopQuietly();
+        return;
+      }
       if (service != null && !service.isRunning) {
         await strategy.onTunnelStoppedDuringAdStep(service.totalTraffic);
         await settleStoppedSession(service);
@@ -510,10 +645,14 @@ class ConnectionAdapter extends _$ConnectionAdapter
       }
     }
 
+    _resetCdnFailuresIfApplicable(config);
     state = ConnectionStateConnected(status, config);
     appLog('[Connect] state -> connected: ${config.remark}');
     await _cacheHelper.cacheVpnState('CONNECTED');
-    if (!attempt.isLive) return;
+    if (!attempt.isLive) {
+      if (_tunnelOwnerId == tunnelOwnerId) await _stopQuietly();
+      return;
+    }
     strategy.onConnected(this);
   }
 

@@ -48,9 +48,9 @@ class CdnScanOutcome {
 /// 2. stage 2: end-to-end `getServerDelay` on the most stable survivors;
 /// 3. stage 3 (aggressive): one-at-a-time download speed test.
 class CdnScannerEngine {
-  CdnScannerEngine(this._planner, this._prober, this._throughput);
+  CdnScannerEngine(this._createPlanner, this._prober, this._throughput);
 
-  final CdnCandidatePlanner _planner;
+  final CdnCandidatePlanner Function() _createPlanner;
   final CdnCandidateProber _prober;
   final CdnThroughputTester _throughput;
 
@@ -69,13 +69,16 @@ class CdnScannerEngine {
     ProgressCallback? onProgress,
   }) async {
     final policy = Stage1Policy(tuning);
-    _planner.reset();
+    // Fresh planner per scan so concurrent or sequential scans never share
+    // mutable `_issued` state.
+    final planner = _createPlanner();
 
-    final retest = _planner.retestFirst(
+    final retest = planner.retestFirst(
       cachedWinnerIp: cachedWinnerIp,
       knownGood: knownGood,
       sni: target.sni,
     );
+    final retestSet = retest.toSet();
     _log(
       'scan start: provider=${provider.id} port=${target.port} '
       'sni=${target.sni} transport=${target.transport.name} '
@@ -87,7 +90,7 @@ class CdnScannerEngine {
     final passed = <String, Stage1Sample>{};
     var batch = <String>[
       ...retest,
-      ...await _planner.nextBatch(
+      ...await planner.nextBatch(
         providerId: provider.id,
         count: tuning.initialBatchSize,
         blocked: blockedSubnets,
@@ -96,7 +99,7 @@ class CdnScannerEngine {
     var freshProbed = 0;
 
     while (batch.isNotEmpty) {
-      final stopped = await _probeBatch(
+      final batchOutcome = await _probeBatch(
         batch,
         target,
         tuning,
@@ -104,13 +107,16 @@ class CdnScannerEngine {
         passed,
         onProgress: onProgress,
       );
-      probed.addAll(batch);
-      freshProbed += batch.length;
-      if (stopped || !policy.needsMoreCandidates(passed.length)) break;
+      probed.addAll(batchOutcome.probedIps);
+      freshProbed +=
+          batchOutcome.probedIps.where((ip) => !retestSet.contains(ip)).length;
+      if (batchOutcome.stopped || !policy.needsMoreCandidates(passed.length)) {
+        break;
+      }
       final room = tuning.maxBatchSize - freshProbed;
       if (room <= 0) break;
       _log('stage1: only ${passed.length} passed, expanding by $room');
-      batch = await _planner.nextBatch(
+      batch = await planner.nextBatch(
         providerId: provider.id,
         count: min(room, tuning.initialBatchSize),
         blocked: blockedSubnets,
@@ -159,8 +165,10 @@ class CdnScannerEngine {
   );
 
   /// Probes [batch] with bounded concurrency, recording survivors in
-  /// [passed]. Returns true when the early-exit rule fired.
-  Future<bool> _probeBatch(
+  /// [passed]. Returns whether the early-exit rule fired along with ONLY the
+  /// IPs that were actually probed (so unprobed IPs are never recorded as
+  /// subnet failures).
+  Future<({bool stopped, List<String> probedIps})> _probeBatch(
     List<String> batch,
     CdnTarget target,
     ScanTuning tuning,
@@ -171,12 +179,14 @@ class CdnScannerEngine {
     var next = 0;
     var done = 0;
     var stopped = false;
+    final probedInBatch = <String>[];
 
     Future<void> worker() async {
       while (!stopped) {
         final i = next++;
         if (i >= batch.length) return;
         final ip = batch[i];
+        probedInBatch.add(ip);
         final sample = await _probeIp(ip, target, tuning, policy);
         done++;
         if (sample != null) passed[ip] = sample;
@@ -194,7 +204,7 @@ class CdnScannerEngine {
     await Future.wait(
       List.generate(min(_stage1Concurrency, batch.length), (_) => worker()),
     );
-    return stopped;
+    return (stopped: stopped, probedIps: probedInBatch);
   }
 
   /// One untimed warm-up probe (the first contact pays for a cold radio and

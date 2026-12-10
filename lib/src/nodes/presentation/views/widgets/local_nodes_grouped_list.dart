@@ -49,13 +49,20 @@ class LocalNodesGroupedList extends ConsumerWidget {
     final handledKeys = <String>{};
 
     for (final sub in subscriptions) {
-      final key = 'sub:${sub.name}';
-      handledKeys.add(key);
+      final idKey = 'sub:${sub.id}';
+      final legacyNameKey = 'sub:${sub.name}';
+      handledKeys.add(idKey);
+      handledKeys.add(legacyNameKey);
+      final nodes = <Config>[
+        ...(subGroups[idKey] ?? const <Config>[]),
+        if (legacyNameKey != idKey)
+          ...(subGroups[legacyNameKey] ?? const <Config>[]),
+      ];
       groupEntries.add((
-        key: key,
+        key: idKey,
         name: sub.name,
         sub: sub,
-        nodes: subGroups[key] ?? const <Config>[],
+        nodes: nodes,
       ));
     }
 

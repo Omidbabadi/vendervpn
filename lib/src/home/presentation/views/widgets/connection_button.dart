@@ -4,15 +4,18 @@ import 'package:vendervpn/core/common/app/riverpod/theme/current_theme.dart';
 import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/core/widgets/orb_face_widget.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
-import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
-import 'package:vendervpn/src/home/presentation/views/widgets/cloud_quota_sheet.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
+import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 
-class ConnectionButton extends ConsumerWidget {
+class ConnectionButton extends ConsumerStatefulWidget {
   const ConnectionButton({super.key});
 
-  static final GlobalKey<OrbFaceWidgetState> _orbKey =
-      GlobalKey<OrbFaceWidgetState>();
+  @override
+  ConsumerState<ConnectionButton> createState() => _ConnectionButtonState();
+}
+
+class _ConnectionButtonState extends ConsumerState<ConnectionButton> {
+  final GlobalKey<OrbFaceWidgetState> _orbKey = GlobalKey<OrbFaceWidgetState>();
 
   Future<void> _toggleTunnel(
     ConnectionAdapter adapter,
@@ -30,17 +33,11 @@ class ConnectionButton extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final adapter = ref.watch(connectionAdapterProvider.notifier);
     final connectionState = ref.watch(connectionAdapterProvider);
     final connectionMode = ref.watch(connectionModeProvider);
 
-    // Cloud free data used up (on connect or mid-session): offer the ad.
-    ref.listen(connectionAdapterProvider, (previous, next) {
-      if (next is ConnectionStateQuotaExceeded) {
-        CloudQuotaSheet.show(context);
-      }
-    });
     ref.watch(currentThemeProvider);
     final l10n = AppLocalizations.of(context)!;
     final textColor = Colours.classicAdabtiveTextColor(context);

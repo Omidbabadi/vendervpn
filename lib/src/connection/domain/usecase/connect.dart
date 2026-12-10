@@ -13,6 +13,8 @@ class Connect extends UsecaseWithParams<void, ConnectionsParams> {
     params.proxyOnly,
     params.bypassSubnets,
     params.blockedApps,
+    allowedApplications: params.allowedApplications,
+    excludeSelf: params.excludeSelf,
     trafficLimitBytes: params.trafficLimitBytes,
   );
 }
@@ -24,6 +26,8 @@ class ConnectionsParams {
     required this.proxyOnly,
     required this.bypassSubnets,
     required this.blockedApps,
+    this.allowedApplications,
+    this.excludeSelf = false,
     this.trafficLimitBytes = 0,
   });
   final String config;
@@ -31,6 +35,8 @@ class ConnectionsParams {
   final bool proxyOnly;
   final List<String>? bypassSubnets;
   final List<String>? blockedApps;
+  final List<String>? allowedApplications;
+  final bool excludeSelf;
 
   /// The tunnel stops itself natively once this session uses this many bytes
   /// (upload + download), even with the app closed. 0 = no limit.

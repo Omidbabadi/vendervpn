@@ -112,7 +112,10 @@ class IpRemoteDatasrcImpl implements IpRemoteDatasrc {
         );
       }
 
-      final body = await response.transform(utf8.decoder).join();
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 6));
       final data = jsonDecode(body) as Map<String, dynamic>;
       if (data['success'] == false) {
         throw ServerException(
@@ -163,8 +166,9 @@ class IpRemoteDatasrcImpl implements IpRemoteDatasrc {
     }
 
     try {
-      final uri = Uri.parse('http://ip-api.com/json/');
+      final uri = Uri.parse('https://ipapi.co/json/');
       final request = await client.getUrl(uri);
+      request.headers.set(HttpHeaders.userAgentHeader, 'VenderVPN/1.0');
       final response = await request.close().timeout(
         const Duration(seconds: 6),
       );
@@ -175,19 +179,32 @@ class IpRemoteDatasrcImpl implements IpRemoteDatasrc {
         );
       }
 
-      final body = await response.transform(utf8.decoder).join();
+      final body = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 6));
       final data = jsonDecode(body) as Map<String, dynamic>;
-      if (data['status'] != 'success') {
-        throw const ServerException(
-          message: 'Fallback IP lookup unsuccessful',
+      if (data['error'] == true) {
+        throw ServerException(
+          message:
+              (data['reason'] as String?) ?? 'Fallback IP lookup unsuccessful',
           statusCode: 400,
         );
       }
 
-      final ip = (data['query'] as String?) ?? '';
+      final ip = (data['ip'] as String?) ?? '';
+      if (ip.isEmpty) {
+        throw const ServerException(
+          message: 'Empty IP in fallback response',
+          statusCode: 500,
+        );
+      }
       final countryCode =
-          ((data['countryCode'] as String?) ?? '').toUpperCase();
-      final countryName = (data['country'] as String?) ?? countryCode;
+          ((data['country_code'] as String?) ??
+                  (data['country'] as String?) ??
+                  '')
+              .toUpperCase();
+      final countryName = (data['country_name'] as String?) ?? countryCode;
       final city = (data['city'] as String?) ?? '';
 
       return IpInfo(
@@ -197,8 +214,12 @@ class IpRemoteDatasrcImpl implements IpRemoteDatasrc {
         city: city,
         isTunnel: isTunnel,
       );
+    } on ServerException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString(), statusCode: 500);
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 }

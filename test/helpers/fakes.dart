@@ -1,20 +1,18 @@
 // ignore_for_file: avoid_public_notifier_properties
 import 'package:dartz/dartz.dart';
 import 'package:flutter/foundation.dart';
-import 'package:vendervpn/core/common/entities/quota_entity.dart';
 import 'package:vendervpn/core/common/entities/vpn_status.dart';
 import 'package:vendervpn/core/errors/failures.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
 import 'package:vendervpn/src/admob/domain/usecase/load_interstitial_ad.dart';
 import 'package:vendervpn/src/admob/domain/usecase/show_interstitial_ad.dart';
 import 'package:vendervpn/src/admob/presention/app/adapter/admob_adapter.dart';
+import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/domain/repo/cloud_node_repo.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategy.dart';
 import 'package:vendervpn/src/usage_quota/data/datasrc/usage_quota_local_datasrc.dart';
-import 'package:vendervpn/src/usage_quota/data/models/usage_outbox.dart';
-import 'package:vendervpn/src/usage_quota/data/models/usage_quota_model.dart';
-import 'package:vendervpn/src/usage_quota/domain/repo/quota_repository.dart';
 
-/// Only the session marker matters for the meter; the rest is inert.
+/// In-memory session marker store for [CloudSessionMeterImpl].
 class FakeQuotaLocalDatasrc implements UsageQuotaLocalDatasrc {
   FakeQuotaLocalDatasrc({this.sessionCounted});
 
@@ -23,101 +21,108 @@ class FakeQuotaLocalDatasrc implements UsageQuotaLocalDatasrc {
 
   @override
   Future<void> saveSessionCounted(int? total) async => sessionCounted = total;
-
-  @override
-  UsageQuotaModel? get snapshot => null;
-
-  @override
-  Future<void> saveSnapshot(UsageQuotaModel quota) async {}
-
-  @override
-  UsageOutbox get outbox => const UsageOutbox();
-
-  @override
-  Future<void> saveOutbox(UsageOutbox outbox) async {}
 }
 
-/// An in-memory quota server. Records every call so tests can assert that
-/// local nodes never reach it.
-class FakeQuotaRepository implements QuotaRepository {
-  FakeQuotaRepository({this.free = 1000, this.used = 0});
+/// In-memory cloud node repository for strategy tests.
+class FakeCloudNodeRepo implements CloudNodeRepo {
+  FakeCloudNodeRepo({
+    this.totalBytes = 1000,
+    this.remainingBytes = 1000,
+    this.bonusQuotaBytes = 0,
+    this.userId = 'appwrite-user-123',
+    this.v2rayLinks = const ['vless://example@104.16.1.1:443#Node1'],
+  });
 
-  static const perAdBytes = 500;
+  static const int perAdBonusBytes = 500;
 
-  int free;
-  int used;
-  int pending = 0;
-  int bonus = 0;
-  int bonusesLeft = 3;
+  int totalBytes;
+  int remainingBytes;
+  int bonusQuotaBytes;
+  String? userId;
+  List<String> v2rayLinks;
 
-  /// Returned by [addRewardBonus] instead of a bonus, when set.
+  Failure? ensureFailure;
   Failure? bonusFailure;
+
+  /// If set, credits [perAdBonusBytes] after this many subsequent [ensureProfile]
+  /// calls (simulating asynchronous Google AdMob SSV webhook arrival).
+  int? creditSsvAfterRefreshes;
 
   final calls = <String>[];
 
-  /// Every [addUsage] amount, in order.
-  final added = <int>[];
-
-  QuotaEntity get current => QuotaEntity(
-    day: '2026-11-27',
-    usedBytes: used,
-    bonusBytes: bonus,
-    freeBytes: free,
-    bonusPerAdBytes: perAdBytes,
-    maxBonusesPerDay: 3,
-    bonusesLeftToday: bonusesLeft,
-    resetsAt: null,
-    serverTime: null,
+  CloudNodeProfile get current => CloudNodeProfile(
+    remainingBytes: remainingBytes,
+    totalBytes: totalBytes,
+    v2rayLinks: v2rayLinks,
+    configVersion: 1,
     fetchedAt: DateTime.now(),
-    pendingBytes: pending,
+    bonusQuotaBytes: bonusQuotaBytes,
   );
 
   @override
-  QuotaEntity cachedQuota() {
-    calls.add('cachedQuota');
+  CloudNodeProfile cachedProfile() {
+    calls.add('cachedProfile');
     return current;
   }
 
   @override
-  ResultFuture<QuotaEntity> getQuota() async {
-    calls.add('getQuota');
+  ResultFuture<CloudNodeProfile> ensureProfile() async {
+    calls.add('ensureProfile');
+    final failure = ensureFailure;
+    if (failure != null) return Left(failure);
+    final pending = creditSsvAfterRefreshes;
+    if (pending != null) {
+      if (pending <= 1) {
+        creditSsvAfterRefreshes = null;
+        bonusQuotaBytes += perAdBonusBytes;
+        totalBytes += perAdBonusBytes;
+        remainingBytes += perAdBonusBytes;
+      } else {
+        creditSsvAfterRefreshes = pending - 1;
+      }
+    }
     return Right(current);
   }
 
   @override
-  ResultFuture<QuotaEntity> addUsage(int bytes) async {
-    calls.add('addUsage');
-    added.add(bytes);
-    pending += bytes;
+  ResultFuture<CloudNodeProfile> reprovision() async {
+    calls.add('reprovision');
+    final failure = ensureFailure;
+    if (failure != null) return Left(failure);
     return Right(current);
   }
 
   @override
-  ResultFuture<QuotaEntity> flushUsage() async {
-    calls.add('flushUsage');
-    used += pending;
-    pending = 0;
-    return Right(current);
-  }
-
-  @override
-  ResultFuture<QuotaEntity> addRewardBonus() async {
-    calls.add('addRewardBonus');
+  ResultFuture<CloudNodeProfile> addTestRewardBonus() async {
+    calls.add('addTestRewardBonus');
     final failure = bonusFailure;
     if (failure != null) return Left(failure);
-    bonus += perAdBytes;
-    bonusesLeft--;
+    bonusQuotaBytes += perAdBonusBytes;
+    totalBytes += perAdBonusBytes;
+    remainingBytes += perAdBonusBytes;
     return Right(current);
+  }
+
+  @override
+  Future<String?> getUserId() async {
+    calls.add('getUserId');
+    return userId;
   }
 }
 
-/// Ads that load and close at once, and count how often they were asked for.
+/// Ads that load and close at once, and record SSV parameters & call counts.
 class FakeAdmobAdapter extends AdmobAdapter {
   bool interstitialLoadSucceeds = true;
+  bool rewardedLoadSucceeds = true;
+  bool rewardedEarned = true;
+  void Function()? onRewardedEarned;
+
   int interstitialLoads = 0;
   int interstitialShows = 0;
   int rewardedLoads = 0;
   int rewardedShows = 0;
+  String? lastRewardedUserId;
+  String? lastRewardedCustomData;
 
   @override
   AdmobState build() => const AdmobInit();
@@ -136,15 +141,20 @@ class FakeAdmobAdapter extends AdmobAdapter {
   }
 
   @override
-  Future<bool> loadRewardedAd() async {
+  Future<bool> loadRewardedAd({String? userId, String? customData}) async {
     rewardedLoads++;
-    return true;
+    lastRewardedUserId = userId;
+    lastRewardedCustomData = customData;
+    return rewardedLoadSucceeds;
   }
 
   @override
   Future<bool> showRewardedAd() async {
     rewardedShows++;
-    return true;
+    if (rewardedEarned) {
+      onRewardedEarned?.call();
+    }
+    return rewardedEarned;
   }
 }
 

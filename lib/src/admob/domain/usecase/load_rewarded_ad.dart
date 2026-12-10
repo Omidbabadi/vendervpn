@@ -7,5 +7,6 @@ class LoadRewardedAd extends UsecaseWithOutParams<void> {
   final AdmobRepo _repo;
 
   @override
-  ResultFuture<void> call() => _repo.loadRewardedAd();
+  ResultFuture<void> call({String? userId, String? customData}) =>
+      _repo.loadRewardedAd(userId: userId, customData: customData);
 }

@@ -9,8 +9,10 @@ import 'package:vendervpn/src/logs/presentation/views/logs_view.dart';
 import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_locale.dart';
 import 'package:vendervpn/core/common/app/riverpod/theme/current_theme.dart';
+import 'package:vendervpn/core/config/app_config.dart';
 import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
+import 'package:vendervpn/core/utils/core_utils.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/per_app_proxy/presention/app/adpter/per_app_proxy_adapter.dart';
@@ -23,6 +25,130 @@ class SettingsView extends ConsumerWidget {
   void _setTheme(ThemeMode mode) {
     HapticFeedback.selectionClick();
     sl<CacheHelper>().cacheThemeMode(mode);
+  }
+
+  void _showPrivacyPolicySheet(BuildContext context) {
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
+    final l10n = AppLocalizations.of(context)!;
+    final textColor = Colours.classicAdabtiveTextColor(context);
+    final surfaceColor = Colours.cardSurface(context);
+    const policyUrl = AppConfig.privacyPolicyUrl;
+
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: surfaceColor,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: Colours.pastelMintBg,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.privacy_tip_outlined,
+                        size: 20,
+                        color: Colours.pastelMintFg,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        isFa ? 'حریم خصوصی' : 'Privacy Policy',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: textColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  isFa
+                      ? 'وندر وی‌پی‌ان تاریخچه مرور، درخواست‌های DNS یا محتوای ترافیک شبکه شما را ذخیره نمی‌کند. برای مدیریت سهمیه روزانه سرورهای ابری فقط یک شناسه ناشناس و هش دستگاه ذخیره می‌شود و تبلیغات گوگل AdMob با رضایت کاربر (UMP) نمایش داده می‌شوند.'
+                      : 'VenderVPN does not log your browsing history, DNS queries, or network traffic content. To enforce daily cloud data allowances, only an anonymous account ID and salted device hash are stored. Ads are served via Google AdMob with user consent (UMP).',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: textColor.withValues(alpha: 0.85),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colours.softChipBg(sheetContext),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colours.subtleBorder(sheetContext),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.link_rounded,
+                        size: 16,
+                        color: Colours.orbViolet,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          policyUrl,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: textColor.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.logs_copy,
+                        onPressed: () {
+                          HapticFeedback.lightImpact();
+                          Clipboard.setData(
+                            const ClipboardData(text: policyUrl),
+                          );
+                          CoreUtils.showSnackBar(
+                            sheetContext,
+                            false,
+                            title: l10n.succesful,
+                            message: policyUrl,
+                          );
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 17),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                  child: Text(l10n.quota_sheet_close),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -707,6 +833,75 @@ class SettingsView extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
           ],
+
+          // ─── 4c. PRIVACY POLICY ───
+          InkWell(
+            borderRadius: BorderRadius.circular(26),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              _showPrivacyPolicySheet(context);
+            },
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: surfaceColor,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: Colours.subtleBorder(context)),
+                boxShadow: Colours.softCardShadow(context),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colours.pastelMintBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(
+                      Icons.privacy_tip_outlined,
+                      size: 18,
+                      color: Colours.pastelMintFg,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          currentLocale.languageCode == 'fa'
+                              ? 'حریم خصوصی'
+                              : 'Privacy Policy',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          AppConfig.privacyPolicyUrl,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: Colours.subtitleGrey,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: textColor.withValues(alpha: 0.65),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
 
           // ─── 5. BETA RELEASE FOOTER ───
           Center(

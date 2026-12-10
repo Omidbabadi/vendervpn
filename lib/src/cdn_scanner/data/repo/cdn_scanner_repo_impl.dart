@@ -31,6 +31,12 @@ class CdnScannerRepoImpl implements CdnScannerRepo {
   final CdnProviderRegistry _registry;
   final IsTunnelConnected _isTunnelConnected;
   final DisconnectTunnel _disconnectTunnel;
+  DisconnectTunnel? _disconnectHandler;
+
+  @override
+  void setDisconnectHandler(DisconnectTunnel? handler) {
+    _disconnectHandler = handler;
+  }
 
   @override
   ConnectionMode getConnectionMode() => _cache.getConnectionMode();
@@ -122,6 +128,7 @@ class CdnScannerRepoImpl implements CdnScannerRepo {
       for (final node in group) {
         if (await _probe.verifyIp(node, cached.ip)) return cached.ip;
       }
+      await _cache.forgetGoodIp(provider.id, cached.ip);
     }
 
     // A node can be down even if its CDN is fine, so scan with each node in
@@ -162,8 +169,16 @@ class CdnScannerRepoImpl implements CdnScannerRepo {
     void Function(CdnScanProgress progress)? onProgress,
   }) async {
     // Probing while the tunnel is up would measure the tunnel's own route,
-    // not the ISP-level path to each candidate IP.
-    if (await _isTunnelConnected()) await _disconnectTunnel();
+    // not the ISP-level path to each candidate IP. Prefer the presentation
+    // disconnect hook when registered so ConnectionAdapter state stays in sync.
+    if (await _isTunnelConnected()) {
+      final handler = _disconnectHandler;
+      if (handler != null) {
+        await handler();
+      } else {
+        await _disconnectTunnel();
+      }
+    }
 
     final outcome = await _probe.scan(
       config,

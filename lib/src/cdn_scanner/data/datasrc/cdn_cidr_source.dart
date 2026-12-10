@@ -33,6 +33,53 @@ class BundledCdnCidrSource implements CdnCidrSource {
     '173.245.48.0/20',
   ];
 
+  /// Full list of Cloudflare's published IPv4 CIDR blocks (used for checking
+  /// whether an endpoint IP belongs to Cloudflare).
+  static const List<String> cloudflareIpv4Cidrs = [
+    ..._cloudflareIpv4,
+    '103.21.244.0/22',
+    '103.22.200.0/22',
+    '190.93.240.0/20',
+    '197.234.240.0/22',
+    '131.0.72.0/22',
+  ];
+
+  /// Returns true if [ip] is a valid IPv4 address within Cloudflare's
+  /// published IPv4 CIDR ranges.
+  static bool isCloudflareIp(String? ip) {
+    if (ip == null) return false;
+    final parsed = _parseIpv4(ip.trim());
+    if (parsed == null) return false;
+    for (final cidr in cloudflareIpv4Cidrs) {
+      if (_ipv4InCidr(parsed, cidr)) return true;
+    }
+    return false;
+  }
+
+  static int? _parseIpv4(String ip) {
+    final parts = ip.split('.');
+    if (parts.length != 4) return null;
+    var value = 0;
+    for (final part in parts) {
+      final octet = int.tryParse(part);
+      if (octet == null || octet < 0 || octet > 255) return null;
+      value = ((value << 8) | octet) & 0xFFFFFFFF;
+    }
+    return value;
+  }
+
+  static bool _ipv4InCidr(int ipInt, String cidr) {
+    final parts = cidr.split('/');
+    if (parts.length != 2) return false;
+    final prefix = int.tryParse(parts[1]);
+    if (prefix == null || prefix < 0 || prefix > 32) return false;
+    final baseInt = _parseIpv4(parts[0]);
+    if (baseInt == null) return false;
+    if (prefix == 0) return true;
+    final mask = (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF;
+    return (ipInt & mask) == (baseInt & mask);
+  }
+
   /// Cloudflare anycast ranges that commonly serve proxied traffic. A subset
   /// of [_cloudflareIpv4] (plus a few well-known /24s), so seeding from them
   /// raises the odds that the first batch hits live edge IPs.

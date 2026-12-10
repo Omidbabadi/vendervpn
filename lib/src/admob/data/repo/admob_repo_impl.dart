@@ -64,10 +64,15 @@ class AdmobRepoImpl implements AdmobRepo {
   }
 
   @override
-  ResultFuture<void> loadRewardedAd() async {
+  ResultFuture<void> loadRewardedAd({String? userId, String? customData}) async {
     try {
-      await _remoteDatasrc.loadRewardedAd();
+      await _remoteDatasrc.loadRewardedAd(
+        userId: userId,
+        customData: customData,
+      );
       return const Right(null);
+    } on AdmobException catch (e) {
+      return Left(AdmobFailure.fromException(e));
     } catch (e) {
       return Left(
         AdmobFailure.fromException(

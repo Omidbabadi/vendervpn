@@ -1,4 +1,3 @@
-import 'package:appwrite/appwrite.dart';
 import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/node_source.dart';
@@ -19,18 +18,15 @@ abstract class ConfigsRemoteDatasrc {
 
 class ConfigsRemoteDatasrcImpl implements ConfigsRemoteDatasrc {
   const ConfigsRemoteDatasrcImpl(
-    this._client,
     this._cache,
     this._converter,
     this._ensureCloudNodeProfile,
   );
-  final Client _client;
   final CacheHelper _cache;
   final NodeLinkConverter _converter;
 
-  /// Primary source of cloud links: `provision-or-fetch-node` / `users_quota`.
-  /// Falls back to the legacy `Url` table only if this fails, so connectivity
-  /// never breaks (see [getConfigs]).
+  /// Authoritative source of metered cloud links: `provision-or-fetch-node` /
+  /// `users_quota`. Never falls back to an unmetered legacy table.
   final EnsureCloudNodeProfile _ensureCloudNodeProfile;
 
   @override
@@ -58,28 +54,27 @@ class ConfigsRemoteDatasrcImpl implements ConfigsRemoteDatasrc {
 
   @override
   Future<List<Config>> getConfigs() async {
-    try {
-      final cloudConfigs = await _getConfigsFromCloudNode();
-      if (cloudConfigs != null) return cloudConfigs;
-    } catch (e) {
-      appLog('EnsureCloudNodeProfile failed, falling back to Url table: $e');
-    }
-    return _getConfigsFromLegacyUrlTable();
-  }
-
-  /// Primary path: personalized links from `provision-or-fetch-node` /
-  /// `users_quota`. Returns null (never throws) when the profile has no
-  /// usable links yet, so the caller falls back to the legacy table.
-  Future<List<Config>?> _getConfigsFromCloudNode() async {
     final result = await _ensureCloudNodeProfile();
-    final profile = result.fold((failure) {
-      appLog('[CloudNode] EnsureCloudNodeProfile failed: $failure');
-      return null;
-    }, (p) => p);
-    if (profile == null) return null;
+    final profile = result.fold(
+      (failure) {
+        appLog('[CloudNode] EnsureCloudNodeProfile failed: $failure');
+        throw ServerException(
+          message: failure.message,
+          statusCode: failure.statusCode,
+        );
+      },
+      (p) => p,
+    );
+
     if (profile.v2rayLinks.isEmpty) {
-      appLog('[CloudNode] Profile has no v2rayLinks (configVersion=${profile.configVersion})');
-      return null;
+      appLog(
+        '[CloudNode] Profile has no v2rayLinks '
+        '(configVersion=${profile.configVersion})',
+      );
+      throw const ServerException(
+        message: 'No cloud nodes available for this device',
+        statusCode: 404,
+      );
     }
 
     final parsedModels = await _converter.parseLinksToConfigs(
@@ -91,7 +86,12 @@ class ConfigsRemoteDatasrcImpl implements ConfigsRemoteDatasrc {
       '[CloudNode] profile.v2rayLinks=${profile.v2rayLinks.length} '
       'parsedModels=${parsedModels.length}',
     );
-    if (parsedModels.isEmpty) return null;
+    if (parsedModels.isEmpty) {
+      throw const ServerException(
+        message: 'No valid V2Ray links found in server response',
+        statusCode: 502,
+      );
+    }
 
     final labeledModels = _withCloudRemarks(parsedModels);
 
@@ -131,85 +131,5 @@ class ConfigsRemoteDatasrcImpl implements ConfigsRemoteDatasrc {
       }
     }
     return null;
-  }
-
-  Future<List<Config>> _getConfigsFromLegacyUrlTable() async {
-    final TablesDB tablesDB = TablesDB(_client);
-    final List<Map<String, String>> cacheConfig = [];
-    final List<ConfigModel> allConfigs = [];
-
-    try {
-      final response = await tablesDB.listRows(
-        databaseId: '6b071b2200201ca27bcb',
-        tableId: '6b071b3e001bb7849d16',
-      );
-      if (response.rows.isEmpty) {
-        throw const ServerException(
-          message: 'No Configs Found',
-          statusCode: 404,
-        );
-      }
-
-      for (final row in response.rows) {
-        final rawData = row.data;
-        final dynamic rawLinksField =
-            rawData['v2raylinks'] ??
-            rawData['v2rayLinks'] ??
-            rawData['v2ray_links'] ??
-            rawData['url'];
-
-        final List<String> extractedLinks = [];
-        if (rawLinksField is List) {
-          for (final item in rawLinksField) {
-            if (item != null) {
-              extractedLinks.addAll(
-                V2rayImportHelper.extractLinksFromPayload(item.toString()),
-              );
-            }
-          }
-        } else if (rawLinksField != null) {
-          extractedLinks.addAll(
-            V2rayImportHelper.extractLinksFromPayload(rawLinksField.toString()),
-          );
-        }
-
-        final createdAt =
-            (rawData['createdAt'] ??
-                    rawData['created_at'] ??
-                    rawData['\$createdAt'] ??
-                    row.$createdAt)
-                .toString();
-
-        final parsedModels = await _converter.parseLinksToConfigs(
-          links: extractedLinks,
-          importedFrom: NodeSource.cloudTag,
-          forcedIdPrefix: row.$id,
-          createdAt: createdAt,
-        );
-
-        for (final model in parsedModels) {
-          cacheConfig.add(model.toMap(model));
-          allConfigs.add(model);
-        }
-      }
-
-      if (allConfigs.isEmpty) {
-        throw const ServerException(
-          message: 'No valid V2Ray links found in server response',
-          statusCode: 404,
-        );
-      }
-
-      await _cache.cacheConfigs(cacheConfig);
-      return allConfigs.cast<Config>();
-    } on ServerException {
-      rethrow;
-    } catch (e) {
-      appLog('ConfigsRemoteDatasrcImpl error: $e');
-      throw const ServerException(
-        message: 'Getting Configs From Server Failed',
-        statusCode: 500,
-      );
-    }
   }
 }

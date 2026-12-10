@@ -49,6 +49,8 @@ class ConnectionRepoImpl implements ConnectionRepo {
     bool proxyOnly,
     List<String>? bypassSubnets,
     List<String>? blockedApps, {
+    List<String>? allowedApplications,
+    bool excludeSelf = false,
     int trafficLimitBytes = 0,
   }) async {
     try {
@@ -58,6 +60,8 @@ class ConnectionRepoImpl implements ConnectionRepo {
         proxyOnly,
         bypassSubnets,
         blockedApps,
+        allowedApplications: allowedApplications,
+        excludeSelf: excludeSelf,
         trafficLimitBytes: trafficLimitBytes,
       );
       return Right(null);

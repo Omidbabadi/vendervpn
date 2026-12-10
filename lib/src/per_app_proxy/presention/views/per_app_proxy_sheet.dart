@@ -370,12 +370,36 @@ class _PerAppProxySheetState extends ConsumerState<PerAppProxySheet> {
                       )
                       : apps.isEmpty
                       ? Center(
-                        child: Text(
-                          l10n.no_apps_found,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colours.subtitleGrey,
-                            fontWeight: FontWeight.w600,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                state.loadError ?? l10n.no_apps_found,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: Colours.subtitleGrey,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (state.loadError != null) ...[
+                                const SizedBox(height: 12),
+                                OutlinedButton.icon(
+                                  onPressed:
+                                      () => notifier.loadInstalledApps(
+                                        includeSystem: state.showSystemApps,
+                                        forceRefresh: true,
+                                      ),
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(l10n.retry),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       )

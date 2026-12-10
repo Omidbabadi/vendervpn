@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
@@ -8,13 +9,13 @@ import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart
 import 'package:vendervpn/src/cloud_node/domain/usecase/add_test_reward_bonus.dart';
 import 'package:vendervpn/src/cloud_node/domain/usecase/ensure_cloud_node_profile.dart';
 import 'package:vendervpn/src/cloud_node/domain/usecase/get_cached_cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/domain/usecase/get_cloud_node_user_id.dart';
 import 'package:vendervpn/src/cloud_node/domain/usecase/reprovision_cloud_node.dart';
 
-/// TEMPORARY (testing): rewarded ads are simulated and the bonus comes from
-/// `quota-manager`'s test endpoint without ad verification. Turn this off
-/// together with TEST_BONUS_ENABLED on the server once AdMob verification
-/// exists.
-const bool kFakeRewardedAds = true;
+/// Debug-only override for testing without real AdMob SSV (`--dart-define=FAKE_REWARDED_ADS=true`).
+/// Always `false` in release/profile builds and by default in debug builds.
+const bool _fakeRewardedAdsFlag = bool.fromEnvironment('FAKE_REWARDED_ADS');
+bool get kFakeRewardedAds => kDebugMode && _fakeRewardedAdsFlag;
 
 /// Why the server didn't add the rewarded-ad bonus.
 enum RewardBonusError {
@@ -39,15 +40,22 @@ final cloudNodeProvider =
 class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
   static const _refreshInterval = Duration(minutes: 3);
 
-  final _getCachedProfile = sl<GetCachedCloudNodeProfile>();
-  final _ensureProfile = sl<EnsureCloudNodeProfile>();
-  final _reprovision = sl<ReprovisionCloudNode>();
-  final _addTestRewardBonus = sl<AddTestRewardBonus>();
+  late GetCachedCloudNodeProfile _getCachedProfile;
+  late EnsureCloudNodeProfile _ensureProfile;
+  late ReprovisionCloudNode _reprovision;
+  late AddTestRewardBonus _addTestRewardBonus;
+  late GetCloudNodeUserId _getUserId;
 
   Timer? _refreshTimer;
 
   @override
   CloudNodeProfile build() {
+    _getCachedProfile = sl<GetCachedCloudNodeProfile>();
+    _ensureProfile = sl<EnsureCloudNodeProfile>();
+    _reprovision = sl<ReprovisionCloudNode>();
+    _addTestRewardBonus = sl<AddTestRewardBonus>();
+    _getUserId = sl<GetCloudNodeUserId>();
+
     ref.onDispose(() => _refreshTimer?.cancel());
     _refreshTimer?.cancel();
     _refreshTimer = Timer.periodic(_refreshInterval, (_) => unawaited(refresh()));
@@ -61,6 +69,9 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
   /// Forces a fresh `provision-or-fetch-node` call.
   Future<bool> forceReprovision() async => _apply(await _reprovision.call());
 
+  /// Signed-in Appwrite user ID for AdMob Server-Side Verification (SSV).
+  Future<String?> getUserId() => _getUserId.call();
+
   /// Counts traffic a cloud session has used since the last server sync, so
   /// the quota meter keeps moving between the periodic refreshes instead of
   /// jumping only every [_refreshInterval]. Display-only: never persisted,
@@ -72,8 +83,9 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
     state = profile.withRemainingBytes(profile.remainingBytes - bytes);
   }
 
-  /// Asks `quota-manager` for the TEMPORARY test rewarded-ad bonus. Returns
-  /// null on success, otherwise why it wasn't added (the UI picks the text).
+  /// Debug-only test bonus endpoint (`POST /bonus`). In production, bonuses
+  /// are credited by Google AdMob SSV (`GET /ssv-webhook`) and picked up via
+  /// [refresh].
   Future<RewardBonusError?> grantRewardBonus() async {
     final result = await _addTestRewardBonus.call();
     return result.fold(
@@ -96,6 +108,13 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
     return result.fold(
       (failure) {
         appLog('Cloud node profile error: ${failure.errorMessage}');
+        // Stop periodic retries on permanent device-binding conflicts (409).
+        if (failure.statusCode == 409 &&
+            (failure.message == 'already_bound_to_other_device' ||
+                failure.message == 'device_already_bound')) {
+          _refreshTimer?.cancel();
+          _refreshTimer = null;
+        }
         return false;
       },
       (profile) {

@@ -128,7 +128,7 @@ class AdmobAdapter extends _$AdmobAdapter {
   }
 
   /// Returns true when a rewarded ad is loaded and ready to show.
-  Future<bool> loadRewardedAd() async {
+  Future<bool> loadRewardedAd({String? userId, String? customData}) async {
     if (!_isV2rayStarted) {
       appLog('Blocked RewardedAd load: V2Ray TUN has not started yet.');
       return false;
@@ -136,7 +136,10 @@ class AdmobAdapter extends _$AdmobAdapter {
     final ok = await init();
     if (!ok || !_isV2rayStarted) return false;
     state = const RewardedAdLoading();
-    final result = await _loadRewardedAd.call();
+    final result = await _loadRewardedAd.call(
+      userId: userId,
+      customData: customData,
+    );
     return result.fold(
       (failure) {
         state = AdmobError(failure.message);

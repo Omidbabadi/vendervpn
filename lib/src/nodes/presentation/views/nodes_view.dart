@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:toastification/toastification.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_config.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_configs_list.dart';
 import 'package:vendervpn/core/common/app/riverpod/local_configs_list.dart';
@@ -23,8 +22,6 @@ import 'package:vendervpn/src/nodes/presentation/models/cloud_location_group.dar
 import 'package:vendervpn/src/nodes/presentation/views/widgets/cloud_location_tile.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
-import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
-import 'package:vendervpn/core/services/injection_container.dart';
 
 class NodesView extends ConsumerWidget {
   const NodesView({super.key});
@@ -42,9 +39,11 @@ class NodesView extends ConsumerWidget {
     final textColor = Colours.classicAdabtiveTextColor(context);
     final surfaceColor = Colours.cardSurface(context);
 
-    final result = await showModalBottomSheet<
-      ({String name, String url, int intervalHours})
-    >(
+    final ({String name, String url, int intervalHours})? result;
+    try {
+      result = await showModalBottomSheet<
+        ({String name, String url, int intervalHours})
+      >(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
@@ -305,6 +304,10 @@ class NodesView extends ConsumerWidget {
         );
       },
     );
+    } finally {
+      nameController.dispose();
+      urlController.dispose();
+    }
 
     if (result == null || result.url.isEmpty || !context.mounted) return;
     final uiNotifier = ref.read(nodesViewUiStateProvider.notifier);
@@ -422,6 +425,9 @@ class NodesView extends ConsumerWidget {
     final configsAdapter = ref.read(configsAdapterProvider.notifier);
     final connAdapter = ref.read(connectionAdapterProvider.notifier);
     final currentConfigNotifier = ref.read(currentConfigProvider.notifier);
+    final selectedLocationNotifier = ref.read(
+      selectedCloudLocationProvider.notifier,
+    );
     final pingNodes = ref.read(pingNodesProvider);
 
     uiNotifier.setAutoConnectingFastest(true);
@@ -498,6 +504,10 @@ class NodesView extends ConsumerWidget {
         await Future.delayed(const Duration(milliseconds: 250));
       }
 
+      // Clear any previously tapped Cloud location so startConnection()
+      // connects directly to the fastest node instead of re-running that
+      // location's group selection.
+      selectedLocationNotifier.select(null);
       await currentConfigNotifier.setCurrentConfig(fastestNode);
 
       if (context.mounted) {
@@ -643,40 +653,6 @@ class NodesView extends ConsumerWidget {
     );
   }
 
-  /// After 2 consecutive failed connects to a CDN-capable location while in
-  /// Normal mode, offer to switch to Aggressive and immediately retry.
-  void _showAggressiveModePrompt(
-    BuildContext context,
-    WidgetRef ref,
-    String locationCode,
-  ) {
-    final l10n = AppLocalizations.of(context)!;
-    toastification.show(
-      context: context,
-      title: Text(l10n.cdn_mode_aggressive_label),
-      description: Text(
-        '${l10n.cdn_failure_prompt_message} ${l10n.cdn_failure_prompt_action} ›',
-      ),
-      type: ToastificationType.info,
-      style: ToastificationStyle.fillColored,
-      alignment: Alignment.topCenter,
-      autoCloseDuration: const Duration(seconds: 6),
-      borderRadius: BorderRadius.circular(12),
-      showProgressBar: true,
-      dragToClose: true,
-      onHoverMouseCursor: SystemMouseCursors.click,
-      callbacks: ToastificationCallbacks(
-        onTap: (_) {
-          ref
-              .read(connectionModeProvider.notifier)
-              .setMode(ConnectionMode.aggressive);
-          ref.read(cdnFailureTrackerProvider.notifier).reset();
-          ref.read(connectionAdapterProvider.notifier).startConnection();
-        },
-      ),
-    );
-  }
-
   Future<void> _pingAllActiveTab(WidgetRef ref) async {
     final uiState = ref.read(nodesViewUiStateProvider);
     if (uiState.isPingingAll || uiState.isAutoConnectingFastest) return;
@@ -721,29 +697,6 @@ class NodesView extends ConsumerWidget {
     final connectionState = ref.watch(connectionAdapterProvider);
     final isConnected = connectionState is ConnectionStateConnected;
     final selectedConfig = ref.watch(currentConfigProvider);
-
-    // Track consecutive failures on a CDN-capable Cloud location while in
-    // Normal mode, and suggest switching to Aggressive after 2 in a row.
-    ref.listen(connectionAdapterProvider, (previous, next) {
-      final config = ref.read(currentConfigProvider);
-      if (config == null || !config.isCloud) return;
-      final locationCode = CloudLocationGroup.keyFor(config);
-      final hasCdn = sl<CdnProbeDatasrc>().isCdnCapable(config);
-      if (!hasCdn) return;
-
-      final failureNotifier = ref.read(cdnFailureTrackerProvider.notifier);
-      if (next is ConnectionStateError) {
-        final mode = ref.read(connectionModeProvider);
-        if (mode != ConnectionMode.normal) return;
-        failureNotifier.recordFailure(locationCode);
-        final count = ref.read(cdnFailureTrackerProvider).count;
-        if (count >= 2 && context.mounted) {
-          _showAggressiveModePrompt(context, ref, locationCode);
-        }
-      } else if (next is ConnectionStateConnected) {
-        failureNotifier.reset();
-      }
-    });
 
     Config? fastestCloudNode;
     var minPing = 999999;

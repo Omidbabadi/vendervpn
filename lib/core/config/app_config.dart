@@ -18,6 +18,12 @@ abstract final class AppConfig {
     'APPWRITE_USERS_QUOTA_TABLE_ID',
   );
 
+  // --- Legal / Privacy -------------------------------------------------------
+  static const privacyPolicyUrl = String.fromEnvironment(
+    'PRIVACY_POLICY_URL',
+    defaultValue: 'https://vendervpn.com/privacy',
+  );
+
   /// Throws a [StateError] with setup instructions when a required value is
   /// missing, so a misconfigured build fails loudly at startup.
   static void ensureConfigured() {

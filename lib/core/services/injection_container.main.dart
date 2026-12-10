@@ -23,8 +23,10 @@ Future<void> _cdnScannerInit() async {
     ..registerLazySingleton(() => const CdnConfigParser())
     ..registerLazySingleton(() => const CdnCandidateProber())
     ..registerLazySingleton(() => const CdnThroughputTester())
-    ..registerLazySingleton(() => CdnCandidatePlanner(sl()))
-    ..registerLazySingleton(() => CdnScannerEngine(sl(), sl(), sl()))
+    ..registerFactory(() => CdnCandidatePlanner(sl()))
+    ..registerLazySingleton(
+      () => CdnScannerEngine(() => sl<CdnCandidatePlanner>(), sl(), sl()),
+    )
     ..registerLazySingleton(() => CdnProbeDatasrc(sl(), sl(), sl<V2ray>()))
     ..registerLazySingleton(() => CdnCacheDatasrc(sl()))
     ..registerLazySingleton<CdnScannerRepo>(
@@ -49,6 +51,7 @@ Future<void> _cloudNodeInit() async {
     ..registerLazySingleton(() => EnsureCloudNodeProfile(sl()))
     ..registerLazySingleton(() => ReprovisionCloudNode(sl()))
     ..registerLazySingleton(() => GetCachedCloudNodeProfile(sl()))
+    ..registerLazySingleton(() => GetCloudNodeUserId(sl()))
     ..registerLazySingleton<CloudNodeRepo>(() => CloudNodeRepoImpl(sl(), sl()))
     ..registerLazySingleton<CloudNodeRemoteDatasrc>(
       () => CloudNodeRemoteDatasrcImpl(
@@ -76,17 +79,6 @@ Future<void> _configEditorInit() async {
 
 Future<void> _usageQuotaInit() async {
   sl
-    ..registerLazySingleton(() => GetUsageQuota(sl()))
-    ..registerLazySingleton(() => AddCloudUsage(sl()))
-    ..registerLazySingleton(() => AddRewardBonus(sl()))
-    ..registerLazySingleton(() => FlushCloudUsage(sl()))
-    ..registerLazySingleton(() => GetCachedUsageQuota(sl()))
-    ..registerLazySingleton<QuotaRepository>(
-      () => QuotaRepositoryImpl(sl(), sl()),
-    )
-    ..registerLazySingleton<UsageQuotaRemoteDatasrc>(
-      () => UsageQuotaRemoteDatasrcImpl(sl<Client>(), sl(), sl()),
-    )
     ..registerLazySingleton<CloudSessionMeter>(
       () => CloudSessionMeterImpl(sl()),
     )
@@ -146,7 +138,7 @@ Future<void> _configsInit() async {
     ..registerLazySingleton(() => GetCachedConfigs(sl()))
     ..registerLazySingleton<ConfigsRepo>(() => ConfigsRepoImpl(sl()))
     ..registerLazySingleton<ConfigsRemoteDatasrc>(
-      () => ConfigsRemoteDatasrcImpl(sl(), sl(), sl(), sl()),
+      () => ConfigsRemoteDatasrcImpl(sl(), sl(), sl()),
     )
     ..registerLazySingleton(() => client)
     // Local (user-imported) nodes and subscriptions.

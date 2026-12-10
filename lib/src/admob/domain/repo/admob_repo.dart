@@ -13,7 +13,7 @@ abstract class AdmobRepo {
     required void Function() onAdShowedFullScreenContent,
   });
   ResultFuture<BannerAdHandle> showBannerAd(double width);
-  ResultFuture<void> loadRewardedAd();
+  ResultFuture<void> loadRewardedAd({String? userId, String? customData});
 
   /// Right(true) if the user watched the ad to the end.
   ResultFuture<bool> showRewardedAd();

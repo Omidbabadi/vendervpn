@@ -2,25 +2,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/node_source.dart';
-import 'package:vendervpn/core/errors/failures.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/src/admob/presention/app/adapter/admob_adapter.dart';
+import 'package:vendervpn/src/cloud_node/domain/usecase/add_test_reward_bonus.dart';
+import 'package:vendervpn/src/cloud_node/domain/usecase/ensure_cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/domain/usecase/get_cached_cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/domain/usecase/get_cloud_node_user_id.dart';
+import 'package:vendervpn/src/cloud_node/domain/usecase/reprovision_cloud_node.dart';
+import 'package:vendervpn/src/cloud_node/presention/adapter/cloud_node_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_error.dart';
+import 'package:vendervpn/src/connection/presention/strategy/cloud_connect_strategy.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategies.dart';
 import 'package:vendervpn/src/connection/presention/strategy/connect_strategy.dart';
+import 'package:vendervpn/src/connection/presention/strategy/local_connect_strategy.dart';
 import 'package:vendervpn/src/usage_quota/data/repo/cloud_session_meter_impl.dart';
-import 'package:vendervpn/src/usage_quota/domain/usecase/add_cloud_usage.dart';
-import 'package:vendervpn/src/usage_quota/domain/usecase/add_reward_bonus.dart';
-import 'package:vendervpn/src/usage_quota/domain/usecase/flush_cloud_usage.dart';
-import 'package:vendervpn/src/usage_quota/domain/usecase/get_cached_usage_quota.dart';
-import 'package:vendervpn/src/usage_quota/domain/usecase/get_usage_quota.dart';
 import 'package:vendervpn/src/usage_quota/presention/adapter/cloud_session_meter_provider.dart';
-import 'package:vendervpn/src/usage_quota/presention/adapter/usage_quota_adapter.dart';
 
 import '../helpers/fakes.dart';
 
 void main() {
-  late FakeQuotaRepository repo;
+  late FakeCloudNodeRepo repo;
   late FakeQuotaLocalDatasrc local;
   late ProviderContainer container;
   late FakeAdmobAdapter ads;
@@ -30,14 +31,14 @@ void main() {
   ConnectAttempt liveAttempt() => ConnectAttempt((_) => true);
 
   setUp(() {
-    repo = FakeQuotaRepository(free: 1000);
+    repo = FakeCloudNodeRepo(totalBytes: 1000, remainingBytes: 1000);
     local = FakeQuotaLocalDatasrc();
     sl
-      ..registerLazySingleton(() => GetUsageQuota(repo))
-      ..registerLazySingleton(() => GetCachedUsageQuota(repo))
-      ..registerLazySingleton(() => AddCloudUsage(repo))
-      ..registerLazySingleton(() => FlushCloudUsage(repo))
-      ..registerLazySingleton(() => AddRewardBonus(repo));
+      ..registerLazySingleton(() => GetCachedCloudNodeProfile(repo))
+      ..registerLazySingleton(() => EnsureCloudNodeProfile(repo))
+      ..registerLazySingleton(() => ReprovisionCloudNode(repo))
+      ..registerLazySingleton(() => AddTestRewardBonus(repo))
+      ..registerLazySingleton(() => GetCloudNodeUserId(repo));
 
     container = ProviderContainer(
       overrides: [
@@ -45,6 +46,21 @@ void main() {
           CloudSessionMeterImpl(local),
         ),
         admobAdapterProvider.overrideWith(FakeAdmobAdapter.new),
+        connectStrategiesProvider.overrideWith((ref) {
+          final meter = ref.watch(cloudSessionMeterProvider);
+          return ConnectStrategies(
+            cloud: CloudConnectStrategy(
+              ref,
+              meter,
+              ssvPollBackoff: const [
+                Duration.zero,
+                Duration.zero,
+                Duration.zero,
+              ],
+            ),
+            local: LocalConnectStrategy(ref, meter),
+          );
+        }),
       ],
     );
     ads = container.read(admobAdapterProvider.notifier) as FakeAdmobAdapter;
@@ -101,7 +117,7 @@ void main() {
       await settle();
 
       expect(repo.calls, isEmpty);
-      expect(container.exists(usageQuotaProvider), isFalse);
+      expect(container.exists(cloudNodeProvider), isFalse);
       expect(ads.rewardedLoads, 0);
       expect(ads.rewardedShows, 0);
     });
@@ -140,18 +156,22 @@ void main() {
   });
 
   group('cloud nodes', () {
-    test('count only new bytes toward the quota', () async {
+    test('count only new bytes toward local remaining quota', () async {
+      container.read(cloudNodeProvider);
+      await settle();
       strategies.cloud.onConnected(host);
       host.report(100);
       await settle();
       host.report(250);
       await settle();
-      expect(repo.added, [100, 150]);
+      expect(container.read(cloudNodeProvider).remainingBytes, 750);
       expect(strategies.cloud.isTrackingUsage, isTrue);
       expect(host.stops, 0);
     });
 
     test('stop the tunnel once the quota is used up', () async {
+      container.read(cloudNodeProvider);
+      await settle();
       final cloud = strategies.cloud;
       cloud.onConnected(host);
       host.report(600);
@@ -160,49 +180,56 @@ void main() {
 
       host.report(1200);
       await settle();
-      expect(repo.added, [600, 600]);
+      expect(container.read(cloudNodeProvider).remainingBytes, 0);
       expect(host.stops, 1);
       expect(host.quotaExceeded, 1);
       expect(cloud.isTrackingUsage, isFalse);
 
-      // Updates after the cutoff are not counted.
+      // Updates after the cutoff are ignored.
       host.report(1500);
       await settle();
-      expect(repo.added, [600, 600]);
+      expect(host.stops, 1);
     });
 
-    test('the native traffic limit counts the rest of the allowance', () async {
+    test('the native traffic limit zeroes local remaining quota', () async {
+      container.read(cloudNodeProvider);
+      await settle();
       strategies.cloud.onConnected(host);
       host.report(300);
       await settle();
       host.report(350, limitReached: true);
       await settle();
-      expect(repo.added, [300, 700]);
+      expect(container.read(cloudNodeProvider).remainingBytes, 0);
       expect(host.stops, 1);
       expect(host.quotaExceeded, 1);
     });
 
     test('a restored session counts what was used while killed', () async {
+      container.read(cloudNodeProvider);
+      await settle();
       local.sessionCounted = 400;
       host.report(900);
       strategies.cloud.onConnected(host, restored: true);
       await settle();
-      expect(repo.added, [500]);
+      expect(container.read(cloudNodeProvider).remainingBytes, 500);
     });
 
-    test('the native limit is what is left, never 0 (= unlimited)', () async {
-      container.read(usageQuotaProvider);
-      final cloud = strategies.cloud;
-      expect(cloud.trafficLimit(watchRewardedAd: false), 1000);
-      expect(
-        cloud.trafficLimit(watchRewardedAd: true),
-        1000 + FakeQuotaRepository.perAdBytes,
-      );
+    test(
+      'trafficLimit uses bounded 15 MB allowance for rewarded ad when exhausted (never 1 byte)',
+      () async {
+        repo.remainingBytes = 0;
+        container.read(cloudNodeProvider);
+        await settle();
+        final cloud = strategies.cloud;
 
-      repo.used = 1000;
-      await container.read(usageQuotaProvider.notifier).refresh();
-      expect(cloud.trafficLimit(watchRewardedAd: false), 1);
-    });
+        expect(
+          cloud.trafficLimit(watchRewardedAd: true),
+          CloudConnectStrategy.rewardedAdLoadingAllowanceBytes,
+        );
+        expect(cloud.trafficLimit(watchRewardedAd: true), greaterThan(1));
+        expect(cloud.trafficLimit(watchRewardedAd: false), 1);
+      },
+    );
 
     test('the interstitial step passes without a rewarded ad', () async {
       final adStep = await strategies.cloud.afterTunnelUp(
@@ -214,27 +241,71 @@ void main() {
       expect(ads.rewardedLoads, 0);
     });
 
-    test('a finished rewarded ad adds the server bonus', () async {
-      final adStep = await strategies.cloud.afterTunnelUp(
-        liveAttempt(),
-        watchRewardedAd: true,
-      );
-      expect(adStep.passed, isTrue);
-      expect(ads.rewardedShows, 1);
-      expect(repo.calls, contains('addRewardBonus'));
-    });
+    test(
+      'rewarded ad passes Appwrite userId to SSV and polls refresh until credited',
+      () async {
+        repo.remainingBytes = 0;
+        container.read(cloudNodeProvider);
+        await settle();
+        // Credit bonus on the 2nd refresh poll after ad reward is earned.
+        ads.onRewardedEarned = () {
+          repo.creditSsvAfterRefreshes = 2;
+        };
 
-    test('a refused bonus fails the ad step with its reason', () async {
-      repo.bonusFailure = const ServerFailure(
-        message: 'cap',
-        statusCode: 429,
-      );
-      final adStep = await strategies.cloud.afterTunnelUp(
-        liveAttempt(),
-        watchRewardedAd: true,
-      );
-      expect(adStep.passed, isFalse);
-      expect(adStep.error, ConnectionErrorCode.rewardCapReached);
-    });
+        final adStep = await strategies.cloud.afterTunnelUp(
+          liveAttempt(),
+          watchRewardedAd: true,
+        );
+
+        expect(adStep.passed, isTrue);
+        expect(ads.rewardedLoads, 1);
+        expect(ads.rewardedShows, 1);
+        expect(ads.lastRewardedUserId, 'appwrite-user-123');
+        expect(ads.lastRewardedCustomData, 'quota_bonus');
+        expect(
+          container.read(cloudNodeProvider).remainingBytes,
+          FakeCloudNodeRepo.perAdBonusBytes,
+        );
+        expect(
+          strategies.cloud.trafficLimit(watchRewardedAd: false),
+          FakeCloudNodeRepo.perAdBonusBytes,
+        );
+      },
+    );
+
+    test(
+      'rewarded ad returns rewardFailed when SSV bonus does not arrive in time',
+      () async {
+        repo.remainingBytes = 0;
+        container.read(cloudNodeProvider);
+        await settle();
+
+        final adStep = await strategies.cloud.afterTunnelUp(
+          liveAttempt(),
+          watchRewardedAd: true,
+        );
+
+        expect(adStep.passed, isFalse);
+        expect(adStep.error, ConnectionErrorCode.rewardFailed);
+      },
+    );
+
+    test(
+      'rewarded ad returns adNotCompleted when user closes before earning reward',
+      () async {
+        repo.remainingBytes = 0;
+        ads.rewardedEarned = false;
+        container.read(cloudNodeProvider);
+        await settle();
+
+        final adStep = await strategies.cloud.afterTunnelUp(
+          liveAttempt(),
+          watchRewardedAd: true,
+        );
+
+        expect(adStep.passed, isFalse);
+        expect(adStep.error, ConnectionErrorCode.adNotCompleted);
+      },
+    );
   });
 }

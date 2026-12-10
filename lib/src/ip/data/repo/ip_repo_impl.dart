@@ -17,6 +17,8 @@ class IpRepoImpl implements IpRepo {
       return Right(country);
     } on ServerException catch (e) {
       return Left(ServerFailure.fromException(e));
+    } catch (e) {
+      return Left(ServerFailure(message: e.toString(), statusCode: 500));
     }
   }
 

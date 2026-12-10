@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:toastification/toastification.dart';
 import 'package:vendervpn/core/common/app/riverpod/banner_ad.dart';
 import 'package:vendervpn/src/admob/presention/app/adapter/admob_adapter.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/dashboard/presention/widgets/custom_bottom_nav_bar.dart';
 import 'package:vendervpn/src/home/presentation/views/home_view.dart';
+import 'package:vendervpn/src/home/presentation/views/widgets/cloud_quota_sheet.dart';
 import 'package:vendervpn/src/info_screen/presention/views/utils/status_utils.dart';
 import 'package:vendervpn/src/nodes/presentation/views/nodes_view.dart';
 import 'package:vendervpn/src/settings/presentation/views/settings_view.dart';
@@ -30,6 +34,54 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// Prevents `showBannerAd` from being called more than once per connected
   /// session (guards both the mount-while-connected path and the listener path).
   bool _bannerRequested = false;
+
+  /// Tracks the last quota-exceeded timestamp shown so returning from
+  /// `StatusScreen` opens the sheet once without duplicating.
+  DateTime? _lastQuotaSheetAt;
+
+  /// Tracks the last CDN failure prompt `(locationCode, count)` shown so
+  /// returning from `StatusScreen` prompts once per failure streak.
+  String? _lastAggressivePromptKey;
+
+  void _showQuotaSheetOnce(DateTime at) {
+    if (_lastQuotaSheetAt == at) return;
+    _lastQuotaSheetAt = at;
+    CloudQuotaSheet.show(context);
+  }
+
+  void _showAggressiveModePromptOnce(CdnFailureState failureState) {
+    if (failureState.count < 2 || failureState.locationCode == null) return;
+    if (ref.read(connectionModeProvider) != ConnectionMode.normal) return;
+    final key = '${failureState.locationCode}:${failureState.count}';
+    if (_lastAggressivePromptKey == key) return;
+    _lastAggressivePromptKey = key;
+
+    final l10n = AppLocalizations.of(context)!;
+    toastification.show(
+      context: context,
+      title: Text(l10n.cdn_mode_aggressive_label),
+      description: Text(
+        '${l10n.cdn_failure_prompt_message} ${l10n.cdn_failure_prompt_action} ›',
+      ),
+      type: ToastificationType.info,
+      style: ToastificationStyle.fillColored,
+      alignment: Alignment.topCenter,
+      autoCloseDuration: const Duration(seconds: 6),
+      borderRadius: BorderRadius.circular(12),
+      showProgressBar: true,
+      dragToClose: true,
+      onHoverMouseCursor: SystemMouseCursors.click,
+      callbacks: ToastificationCallbacks(
+        onTap: (_) {
+          ref
+              .read(connectionModeProvider.notifier)
+              .setMode(ConnectionMode.aggressive);
+          ref.read(cdnFailureTrackerProvider.notifier).reset();
+          ref.read(connectionAdapterProvider.notifier).startConnection();
+        },
+      ),
+    );
+  }
 
   IconData _getThemeIcon(ThemeMode theme) {
     return switch (theme) {
@@ -63,14 +115,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final surfaceColor = Colours.cardSurface(context);
     final textColor = Colours.classicAdabtiveTextColor(context);
 
+    final cdnFailures = ref.watch(cdnFailureTrackerProvider);
+
     // Handle the case where the widget mounts while the state is already
-    // ConnectionStateConnected (e.g. app restart restore or navigation back
-    // from StatusScreen after connect). ref.listen would miss this transition.
+    // ConnectionStateConnected / ConnectionStateQuotaExceeded, or after
+    // returning from StatusScreen with 2+ consecutive CDN failures.
     if (isConnected) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _requestBannerAd();
       });
+    } else if (connectionState is ConnectionStateQuotaExceeded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showQuotaSheetOnce(connectionState.at);
+      });
     }
+    if (cdnFailures.count >= 2 &&
+        ref.read(connectionModeProvider) == ConnectionMode.normal) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showAggressiveModePromptOnce(cdnFailures);
+      });
+    }
+
+    ref.listen(cdnFailureTrackerProvider, (previous, next) {
+      if (next.count == 0) {
+        _lastAggressivePromptKey = null;
+      } else if (next.count >= 2 && mounted) {
+        _showAggressiveModePromptOnce(next);
+      }
+    });
 
     ref.listen(connectionAdapterProvider, (p, next) {
       if (next is ConnectionStateConnecting) {
@@ -84,10 +156,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       } else if (next is ConnectionStateConnected) {
         // Transition path: VPN just finished connecting this session.
         _requestBannerAd();
-      } else if (next is ConnectionStateDisconnected) {
+      } else if (next is ConnectionStateDisconnected ||
+          next is ConnectionStateError ||
+          next is ConnectionStateQuotaExceeded) {
         // Reset the flag so the banner loads again on the next connection.
         _bannerRequested = false;
         ref.read(loadedBannerAdProvider.notifier).clearBannerAd();
+        if (next is ConnectionStateQuotaExceeded) {
+          _showQuotaSheetOnce(next.at);
+        }
       }
     });
 

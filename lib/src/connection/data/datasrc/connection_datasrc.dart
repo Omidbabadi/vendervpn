@@ -21,6 +21,8 @@ abstract class ConnectionDatasrc {
     bool proxyOnly,
     List<String>? bypassSubnets,
     List<String>? blockedApps, {
+    List<String>? allowedApplications,
+    bool excludeSelf = false,
     int trafficLimitBytes = 0,
   });
   Future<void> disconnect();
@@ -123,6 +125,8 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
         );
       }
       return ping;
+    } on ConnectionException {
+      rethrow;
     } catch (e, s) {
       appLogStack(stackTrace: s);
 
@@ -140,8 +144,11 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
     bool proxyOnly,
     List<String>? bypassSubnets,
     List<String>? blockedApps, {
+    List<String>? allowedApplications,
+    bool excludeSelf = false,
     int trafficLimitBytes = 0,
   }) async {
+    var markedConnected = false;
     try {
       final ping = await _v2ray.getServerDelay(config: config);
 
@@ -153,19 +160,29 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
         );
       }
 
+      final effectiveSubnets =
+          (bypassSubnets != null && bypassSubnets.isNotEmpty)
+              ? bypassSubnets
+              : Constants.subnets;
+
+      markedConnected = true;
       Cache.instance.setVpnDisconnected(false);
       await _v2ray.startV2Ray(
         remark: remark,
         config: config,
         blockedApps: blockedApps,
-        bypassSubnets: Constants.subnets,
+        allowedApplications: allowedApplications,
+        excludeSelf: excludeSelf,
+        bypassSubnets: effectiveSubnets,
         proxyOnly: proxyOnly,
         notificationDisconnectButtonName: 'Disconnect $remark',
         trafficLimitBytes: trafficLimitBytes,
       );
     } on ConnectionException {
+      if (markedConnected) Cache.instance.setVpnDisconnected(true);
       rethrow;
     } catch (e, s) {
+      if (markedConnected) Cache.instance.setVpnDisconnected(true);
       appLogStack(stackTrace: s);
 
       throw const ConnectionException(

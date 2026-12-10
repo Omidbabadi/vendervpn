@@ -18,14 +18,56 @@ class CloudNodeRepoImpl implements CloudNodeRepo {
   final CloudNodeLocalDatasrc _local;
 
   static const _uuid = Uuid();
+  static const int _knownConfigVersion = 1;
+
+  /// Coalesces concurrent [ensureProfile] calls so startup / timer / connect
+  /// never race to provision the same device simultaneously.
+  Future<Either<Failure, CloudNodeProfile>>? _inFlightEnsure;
 
   @override
   CloudNodeProfile cachedProfile() =>
       _local.snapshot ?? const CloudNodeProfile.unknown();
 
   @override
-  ResultFuture<CloudNodeProfile> ensureProfile() =>
-      _guard(() async => _provision(await _remote.ensureSignedIn()));
+  ResultFuture<CloudNodeProfile> ensureProfile() {
+    final inFlight = _inFlightEnsure;
+    if (inFlight != null) return inFlight;
+
+    final future = _guard(_ensureProfileInternal).whenComplete(() {
+      _inFlightEnsure = null;
+    });
+    _inFlightEnsure = future;
+    return future;
+  }
+
+  Future<CloudNodeProfile> _ensureProfileInternal() async {
+    final userId = await _remote.ensureSignedIn();
+    final cached = _local.snapshot;
+    final boundUserId = _local.boundUserId;
+
+    // Cache-First: when this device already has a valid snapshot for the
+    // signed-in user at the current configVersion, read `users_quota`
+    // directly instead of invoking `provision-or-fetch-node`.
+    if (cached != null &&
+        cached.isKnown &&
+        boundUserId == userId &&
+        cached.configVersion >= _knownConfigVersion) {
+      try {
+        final fresh = await _remote.fetchCachedRow(userId);
+        if (fresh.configVersion >= _knownConfigVersion &&
+            fresh.v2rayLinks.isNotEmpty) {
+          await _local.saveSnapshot(fresh);
+          return fresh;
+        }
+        return _provision(userId);
+      } on ServerException catch (e) {
+        // Fall back to provisioning only when the row is missing (404).
+        if (e.statusCode != 404) rethrow;
+      }
+    }
+
+    return _provision(userId);
+  }
 
   @override
   ResultFuture<CloudNodeProfile> reprovision() =>
@@ -43,6 +85,19 @@ class CloudNodeRepoImpl implements CloudNodeRepo {
     return profile;
   });
 
+  @override
+  Future<String?> getUserId() async {
+    final bound = _local.boundUserId;
+    if (bound != null && bound.isNotEmpty) return bound;
+    try {
+      final userId = await _remote.ensureSignedIn();
+      await _local.saveBoundUserId(userId);
+      return userId;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<CloudNodeProfile> _provision(String userId) async {
     final profile = await _remote.provisionOrFetch();
     await _local.saveSnapshot(profile);
@@ -59,6 +114,8 @@ class CloudNodeRepoImpl implements CloudNodeRepo {
       return Left(ServerFailure.fromException(e));
     } on CacheException catch (e) {
       return Left(CacheFailure.fromException(e));
+    } on Exception catch (e) {
+      return Left(ServerFailure(message: e.toString(), statusCode: 500));
     }
   }
 }

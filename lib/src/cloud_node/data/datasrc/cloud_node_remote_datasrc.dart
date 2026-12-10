@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:appwrite/appwrite.dart';
 import 'package:appwrite/enums.dart' show ExecutionMethod;
@@ -63,41 +64,77 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
   @override
   Future<String> ensureSignedIn() async {
     try {
-      return (await _account.get().timeout(_timeout)).$id;
+      try {
+        return (await _account.get().timeout(_timeout)).$id;
+      } on AppwriteException catch (e) {
+        if (e.code != 401) rethrow;
+      }
+      return (await _account.createAnonymousSession().timeout(_timeout)).userId;
+    } on ServerException {
+      rethrow;
     } on AppwriteException catch (e) {
-      if (e.code != 401) rethrow;
+      throw ServerException(
+        message: e.message ?? e.type ?? 'appwrite_error',
+        statusCode: e.code ?? 503,
+      );
+    } on TimeoutException {
+      throw const ServerException(message: 'timeout', statusCode: 504);
+    } on SocketException catch (e) {
+      throw ServerException(
+        message: e.message.isNotEmpty ? e.message : 'network_error',
+        statusCode: 503,
+      );
+    } catch (e) {
+      throw ServerException(message: e.toString(), statusCode: 500);
     }
-    return (await _account.createAnonymousSession().timeout(_timeout)).userId;
   }
 
   @override
   Future<CloudNodeProfile> provisionOrFetch() async {
-    final execution = await _functions
-        .createExecution(
-          functionId: _functionId,
-          path: '/',
-          method: ExecutionMethod.pOST,
-          body: jsonEncode({
-            'platform': _device.platform,
-            'deviceId': await _device.deviceId(),
-          }),
-          xasync: false,
-          headers: _jsonHeaders,
-        )
-        .timeout(_timeout);
-
-    final status = execution.responseStatusCode;
-    final decoded = _decode(execution.responseBody);
-    if (status < 200 || status >= 300) {
-      throw ServerException(
-        message: decoded['error']?.toString() ?? 'http_$status',
-        statusCode: status,
-      );
-    }
     try {
-      return CloudNodeProfile.fromServer(decoded, fetchedAt: DateTime.now());
-    } catch (_) {
-      throw const ServerException(message: 'bad_response', statusCode: 502);
+      final execution = await _functions
+          .createExecution(
+            functionId: _functionId,
+            path: '/',
+            method: ExecutionMethod.pOST,
+            body: jsonEncode({
+              'platform': _device.platform,
+              'deviceId': await _device.deviceId(),
+            }),
+            xasync: false,
+            headers: _jsonHeaders,
+          )
+          .timeout(_timeout);
+
+      final status = execution.responseStatusCode;
+      final decoded = _decode(execution.responseBody);
+      if (status < 200 || status >= 300) {
+        throw ServerException(
+          message: decoded['error']?.toString() ?? 'http_$status',
+          statusCode: status,
+        );
+      }
+      try {
+        return CloudNodeProfile.fromServer(decoded, fetchedAt: DateTime.now());
+      } catch (_) {
+        throw const ServerException(message: 'bad_response', statusCode: 502);
+      }
+    } on ServerException {
+      rethrow;
+    } on AppwriteException catch (e) {
+      throw ServerException(
+        message: e.message ?? e.type ?? 'appwrite_error',
+        statusCode: e.code ?? 503,
+      );
+    } on TimeoutException {
+      throw const ServerException(message: 'timeout', statusCode: 504);
+    } on SocketException catch (e) {
+      throw ServerException(
+        message: e.message.isNotEmpty ? e.message : 'network_error',
+        statusCode: 503,
+      );
+    } catch (e) {
+      throw ServerException(message: e.toString(), statusCode: 500);
     }
   }
 
@@ -114,7 +151,12 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       final data = row.data;
       final totalBytes = (data['totalBytes'] as num).toInt();
       final usedBytes = (data['usedBytes'] as num).toInt();
-      final links = List<String>.from(jsonDecode(data['v2rayLinks'] as String));
+      final rawLinks = data['v2rayLinks'];
+      final links =
+          rawLinks is String
+              ? List<String>.from(jsonDecode(rawLinks) as List)
+              : List<String>.from(rawLinks as List);
+      final lastResetRaw = data['lastResetAt'];
       return CloudNodeProfile(
         remainingBytes: (totalBytes - usedBytes).clamp(0, totalBytes),
         totalBytes: totalBytes,
@@ -122,7 +164,11 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
         configVersion: (data['configVersion'] as num).toInt(),
         fetchedAt: DateTime.now(),
         bonusQuotaBytes: (data['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
+        lastResetAt:
+            lastResetRaw is String ? DateTime.tryParse(lastResetRaw) : null,
       );
+    } on ServerException {
+      rethrow;
     } on AppwriteException catch (e) {
       throw ServerException(
         message: e.message ?? e.type ?? 'appwrite_error',
@@ -130,6 +176,11 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       );
     } on TimeoutException {
       throw const ServerException(message: 'timeout', statusCode: 504);
+    } on SocketException catch (e) {
+      throw ServerException(
+        message: e.message.isNotEmpty ? e.message : 'network_error',
+        statusCode: 503,
+      );
     } catch (_) {
       throw const ServerException(message: 'bad_response', statusCode: 502);
     }
@@ -141,39 +192,57 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
     required List<String> currentLinks,
     required int currentConfigVersion,
   }) async {
-    final execution = await _functions
-        .createExecution(
-          functionId: _quotaManagerFunctionId,
-          path: '/bonus',
-          method: ExecutionMethod.pOST,
-          body: jsonEncode({'grantId': grantId}),
-          xasync: false,
-          headers: _jsonHeaders,
-        )
-        .timeout(_timeout);
-
-    final status = execution.responseStatusCode;
-    final decoded = _decode(execution.responseBody);
-    if (status < 200 || status >= 300) {
-      throw ServerException(
-        message: decoded['error']?.toString() ?? 'http_$status',
-        statusCode: status,
-      );
-    }
-    // quota-manager's /bonus returns { remainingBytes, totalBytes,
-    // bonusQuotaBytes } without v2rayLinks/configVersion: merge onto the
-    // cached profile so the links/version this device already has stay put.
     try {
-      return CloudNodeProfile(
-        remainingBytes: (decoded['remainingBytes'] as num).toInt(),
-        totalBytes: (decoded['totalBytes'] as num).toInt(),
-        v2rayLinks: currentLinks,
-        configVersion: currentConfigVersion,
-        fetchedAt: DateTime.now(),
-        bonusQuotaBytes: (decoded['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
+      final execution = await _functions
+          .createExecution(
+            functionId: _quotaManagerFunctionId,
+            path: '/bonus',
+            method: ExecutionMethod.pOST,
+            body: jsonEncode({'grantId': grantId}),
+            xasync: false,
+            headers: _jsonHeaders,
+          )
+          .timeout(_timeout);
+
+      final status = execution.responseStatusCode;
+      final decoded = _decode(execution.responseBody);
+      if (status < 200 || status >= 300) {
+        throw ServerException(
+          message: decoded['error']?.toString() ?? 'http_$status',
+          statusCode: status,
+        );
+      }
+      // quota-manager's /bonus returns { remainingBytes, totalBytes,
+      // bonusQuotaBytes } without v2rayLinks/configVersion: merge onto the
+      // cached profile so the links/version this device already has stay put.
+      try {
+        return CloudNodeProfile(
+          remainingBytes: (decoded['remainingBytes'] as num).toInt(),
+          totalBytes: (decoded['totalBytes'] as num).toInt(),
+          v2rayLinks: currentLinks,
+          configVersion: currentConfigVersion,
+          fetchedAt: DateTime.now(),
+          bonusQuotaBytes: (decoded['bonusQuotaBytes'] as num?)?.toInt() ?? 0,
+        );
+      } catch (_) {
+        throw const ServerException(message: 'bad_response', statusCode: 502);
+      }
+    } on ServerException {
+      rethrow;
+    } on AppwriteException catch (e) {
+      throw ServerException(
+        message: e.message ?? e.type ?? 'appwrite_error',
+        statusCode: e.code ?? 503,
       );
-    } catch (_) {
-      throw const ServerException(message: 'bad_response', statusCode: 502);
+    } on TimeoutException {
+      throw const ServerException(message: 'timeout', statusCode: 504);
+    } on SocketException catch (e) {
+      throw ServerException(
+        message: e.message.isNotEmpty ? e.message : 'network_error',
+        statusCode: 503,
+      );
+    } catch (e) {
+      throw ServerException(message: e.toString(), statusCode: 500);
     }
   }
 

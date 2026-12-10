@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:vendervpn/core/common/entities/config.dart';
+import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_cidr_source.dart';
 
 /// Describes one CDN the Clean IP Scanner can probe against.
 ///
@@ -33,6 +36,20 @@ abstract class CdnProvider {
 class CloudflareProvider extends CdnProvider {
   const CloudflareProvider();
 
+  static const List<String> _cloudflareDomainSuffixes = [
+    'workers.dev',
+    'pages.dev',
+    'trycloudflare.com',
+    'cloudflare.com',
+    'cloudflare.net',
+    'cloudflare-dns.com',
+  ];
+
+  static final RegExp _remarkMarkerPattern = RegExp(
+    r'(^|[\s\[\(\-_•|/])(cf|cloudflare|cdn)([\s\]\)\-_•|/]|$)',
+    caseSensitive: false,
+  );
+
   @override
   String get id => 'cloudflare';
 
@@ -45,13 +62,96 @@ class CloudflareProvider extends CdnProvider {
   @override
   String get throughputProbePath => '/__down?bytes=200000';
 
-  /// Cloudflare fronts an enormous number of unrelated domains, so there is
-  /// no reliable hostname signature; whether a config is CDN-capable at all
-  /// is decided by `CdnProbeDatasrc.isCdnCapable`. Once a config is
-  /// CDN-capable, Cloudflare is the only registered provider, so it always
-  /// matches.
+  /// Matches only nodes with a Cloudflare indicator instead of hijacking
+  /// unrelated non-Cloudflare VPS domains that happen to use TLS+WS/HTTPUpgrade:
+  /// - VenderVPN managed cloud nodes (`config.isCloud`)
+  /// - Connection/server IP inside Cloudflare's published IPv4 CIDR ranges
+  /// - Address/SNI/Host under a known Cloudflare domain suffix
+  /// - Explicit Cloudflare/CDN marker in the node remark (e.g. `CF`, `CDN`, `Cloudflare`)
   @override
-  bool matchesConfig(Config config) => true;
+  bool matchesConfig(Config config) {
+    if (config.isCloud) return true;
+
+    if (BundledCdnCidrSource.isCloudflareIp(config.address) ||
+        BundledCdnCidrSource.isCloudflareIp(config.serverIp)) {
+      return true;
+    }
+
+    if (_isCloudflareHost(config.address)) return true;
+
+    for (final candidate in _extractConfigHostsAndAddresses(config)) {
+      if (BundledCdnCidrSource.isCloudflareIp(candidate) ||
+          _isCloudflareHost(candidate)) {
+        return true;
+      }
+    }
+
+    if (_remarkMarkerPattern.hasMatch(config.remark)) return true;
+
+    return false;
+  }
+
+  static bool _isCloudflareHost(String? raw) {
+    if (raw == null) return false;
+    final host = raw.trim().toLowerCase();
+    if (host.isEmpty) return false;
+    for (final suffix in _cloudflareDomainSuffixes) {
+      if (host == suffix || host.endsWith('.$suffix')) return true;
+    }
+    return false;
+  }
+
+  static List<String> _extractConfigHostsAndAddresses(Config config) {
+    final results = <String>[];
+    try {
+      final decoded = jsonDecode(config.configjson);
+      if (decoded is! Map) return results;
+      final outbounds = decoded['outbounds'];
+      if (outbounds is! List) return results;
+      for (final outbound in outbounds) {
+        if (outbound is! Map || outbound['tag'] != 'proxy') continue;
+        final settings = outbound['settings'];
+        if (settings is Map) {
+          for (final key in const ['vnext', 'servers']) {
+            final entries = settings[key];
+            if (entries is List) {
+              for (final entry in entries) {
+                if (entry is Map && entry['address'] is String) {
+                  results.add(entry['address'] as String);
+                }
+              }
+            }
+          }
+        }
+        final stream = outbound['streamSettings'];
+        if (stream is Map) {
+          final tls = stream['tlsSettings'];
+          if (tls is Map && tls['serverName'] is String) {
+            results.add(tls['serverName'] as String);
+          }
+          for (final key in const [
+            'wsSettings',
+            'httpupgradeSettings',
+            'xhttpSettings',
+          ]) {
+            final transport = stream[key];
+            if (transport is Map) {
+              if (transport['host'] is String) {
+                results.add(transport['host'] as String);
+              }
+              final headers = transport['headers'];
+              if (headers is Map && headers['Host'] is String) {
+                results.add(headers['Host'] as String);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Malformed configjson falls back to Config-level fields.
+    }
+    return results;
+  }
 }
 
 /// Holds the set of known [CdnProvider]s. Starts with Cloudflare only;

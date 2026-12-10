@@ -35,4 +35,8 @@ abstract class CdnScannerRepo {
   ConnectionMode getConnectionMode();
 
   Future<void> setConnectionMode(ConnectionMode mode);
+
+  /// Optional presentation-layer hook invoked before a scan tears down an
+  /// active tunnel so UI/adapter state stays synchronized.
+  void setDisconnectHandler(Future<void> Function()? handler);
 }

@@ -148,7 +148,8 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
           Status.error,
         )..showBackButton = true;
       } else if (next is ConnectionStateInitial ||
-          next is ConnectionStateDisconnected) {
+          next is ConnectionStateDisconnected ||
+          next is ConnectionStateQuotaExceeded) {
         context.go(HomeView.path);
       }
     });

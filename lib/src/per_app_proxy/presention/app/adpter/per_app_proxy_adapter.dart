@@ -23,6 +23,19 @@ enum PerAppProxyMode {
   }
 }
 
+/// Resolved Android per-app routing parameters passed to `flutter_v2ray_client`.
+class PerAppProxyVpnRouting {
+  const PerAppProxyVpnRouting({
+    this.blockedApps = const <String>[],
+    this.allowedApplications = const <String>[],
+    this.excludeSelf = false,
+  });
+
+  final List<String> blockedApps;
+  final List<String> allowedApplications;
+  final bool excludeSelf;
+}
+
 class PerAppProxyState {
   const PerAppProxyState({
     required this.isEnabled,
@@ -34,6 +47,7 @@ class PerAppProxyState {
     this.isLoadingApps = false,
     this.showSystemApps = false,
     this.searchQuery = '',
+    this.loadError,
   });
 
   final bool isEnabled;
@@ -45,6 +59,7 @@ class PerAppProxyState {
   final bool isLoadingApps;
   final bool showSystemApps;
   final String searchQuery;
+  final String? loadError;
 
   List<InstalledApp> get filteredApps {
     final source =
@@ -83,6 +98,8 @@ class PerAppProxyState {
     bool? isLoadingApps,
     bool? showSystemApps,
     String? searchQuery,
+    String? loadError,
+    bool clearLoadError = false,
   }) {
     return PerAppProxyState(
       isEnabled: isEnabled ?? this.isEnabled,
@@ -94,6 +111,7 @@ class PerAppProxyState {
       isLoadingApps: isLoadingApps ?? this.isLoadingApps,
       showSystemApps: showSystemApps ?? this.showSystemApps,
       searchQuery: searchQuery ?? this.searchQuery,
+      loadError: clearLoadError ? null : (loadError ?? this.loadError),
     );
   }
 }
@@ -106,9 +124,9 @@ final perAppProxyProvider =
 class PerAppProxyAdapter extends Notifier<PerAppProxyState> {
   static const String _selfPackage = 'com.vender.vendervpn';
 
-  late final CacheHelper _cacheHelper;
-  late final GetInstalledApp _getInstalledApp;
-  late final PerAppProxyRepo _repo;
+  late CacheHelper _cacheHelper;
+  late GetInstalledApp _getInstalledApp;
+  late PerAppProxyRepo _repo;
 
   @override
   PerAppProxyState build() {
@@ -187,7 +205,7 @@ class PerAppProxyAdapter extends Notifier<PerAppProxyState> {
       if (!includeSystem && state.userApps.isNotEmpty) return;
     }
 
-    state = state.copyWith(isLoadingApps: true);
+    state = state.copyWith(isLoadingApps: true, clearLoadError: true);
     try {
       final result = await _getInstalledApp(
         GetInstalledAppParams(
@@ -196,72 +214,79 @@ class PerAppProxyAdapter extends Notifier<PerAppProxyState> {
           excludeNonLaunchableApps: true,
         ),
       );
+      if (!ref.mounted) return;
       result.fold(
         (failure) {
           appLog('Failed to load installed apps: ${failure.message}');
+          state = state.copyWith(loadError: failure.message);
         },
         (apps) {
           final cleaned =
               apps.where((a) => a.packageName != _selfPackage).toList();
           if (includeSystem) {
-            state = state.copyWith(allApps: cleaned);
+            state = state.copyWith(allApps: cleaned, clearLoadError: true);
           } else {
-            state = state.copyWith(userApps: cleaned);
+            state = state.copyWith(userApps: cleaned, clearLoadError: true);
           }
         },
       );
+    } catch (e) {
+      appLog('Failed to load installed apps: $e');
+      if (ref.mounted) {
+        state = state.copyWith(loadError: e.toString());
+      }
     } finally {
-      state = state.copyWith(isLoadingApps: false);
+      if (ref.mounted) {
+        state = state.copyWith(isLoadingApps: false);
+      }
     }
   }
 
-  /// Computes the list of `blockedApps` (disallowed package names) to pass to
-  /// Android `VpnService.Builder.addDisallowedApplication`:
-  /// - When disabled or `selectedPackages` is empty: returns `[]` (all apps use VPN).
-  /// - In [PerAppProxyMode.bypass]: returns `selectedPackages` so selected apps bypass VPN.
-  /// - In [PerAppProxyMode.perApp]: returns all installed packages EXCEPT `selectedPackages`
-  ///   so ONLY selected apps route through the VPN tunnel.
-  Future<List<String>> resolveBlockedAppsForVpn() async {
+  /// Resolves Android per-app VPN routing without enumerating all installed
+  /// packages (no `QUERY_ALL_PACKAGES` needed):
+  /// - Disabled or empty selection: all apps route through VPN with
+  ///   `excludeSelf: false` so AdMob, Appwrite, and subscription fetches work
+  ///   over the tunnel on filtered networks.
+  /// - [PerAppProxyMode.bypass]: selected packages are passed as `blockedApps`
+  ///   (`addDisallowedApplication`) with `excludeSelf: false`.
+  /// - [PerAppProxyMode.perApp]: selected packages are passed directly as
+  ///   `allowedApplications` (`addAllowedApplication`) with `excludeSelf: true`.
+  PerAppProxyVpnRouting resolveRoutingForVpn() {
     if (!Platform.isAndroid) {
-      // Per-app proxy is only available on Android.
-      return const <String>[];
+      return const PerAppProxyVpnRouting(excludeSelf: false);
     }
 
     final current = state;
     if (!current.isEnabled || current.selectedPackages.isEmpty) {
-      return const <String>[];
+      return const PerAppProxyVpnRouting(excludeSelf: false);
+    }
+
+    final packages =
+        current.selectedPackages
+            .map((pkg) => pkg.trim())
+            .where((pkg) => pkg.isNotEmpty && pkg != _selfPackage)
+            .toList();
+
+    if (packages.isEmpty) {
+      return const PerAppProxyVpnRouting(excludeSelf: false);
     }
 
     if (current.mode == PerAppProxyMode.bypass) {
-      return current.selectedPackages.toList();
+      return PerAppProxyVpnRouting(
+        blockedApps: packages,
+        excludeSelf: false,
+      );
     }
 
-    // Per-App Proxy mode: disallow every installed package except the selected ones.
-    final result = await _getInstalledApp(
-      const GetInstalledAppParams(
-        excludeSystemApps: false,
-        withIcon: false,
-        excludeNonLaunchableApps: false,
-      ),
-    );
-    return result.fold(
-      (failure) {
-        appLog(
-          'Failed to resolve per-app proxy package list: ${failure.message}',
-        );
-        return const <String>[];
-      },
-      (allInstalled) {
-        final blocked = <String>[];
-        for (final app in allInstalled) {
-          final pkg = app.packageName.trim();
-          if (pkg.isEmpty) continue;
-          if (!current.selectedPackages.contains(pkg)) {
-            blocked.add(pkg);
-          }
-        }
-        return blocked;
-      },
+    // Per-App Proxy (allowlist) mode: route ONLY selected apps via
+    // VpnService.Builder.addAllowedApplication without QUERY_ALL_PACKAGES.
+    return PerAppProxyVpnRouting(
+      allowedApplications: packages,
+      excludeSelf: true,
     );
   }
+
+  /// Legacy convenience wrapper returning only the disallowed package list.
+  Future<List<String>> resolveBlockedAppsForVpn() async =>
+      resolveRoutingForVpn().blockedApps;
 }
