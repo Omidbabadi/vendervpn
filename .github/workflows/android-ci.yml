@@ -8,6 +8,27 @@ on:
     branches:
       - master
   workflow_dispatch:
+    inputs:
+      build_test_apk:
+        description: 'Build installable arm64-v8a Test Release APK (debug-signed, sample AdMob)'
+        type: boolean
+        default: false
+      appwrite_endpoint:
+        description: 'Appwrite endpoint URL (uses secret if blank)'
+        type: string
+        default: ''
+      appwrite_project_id:
+        description: 'Appwrite project ID (uses secret if blank)'
+        type: string
+        default: ''
+      appwrite_database_id:
+        description: 'Appwrite database ID (uses secret if blank)'
+        type: string
+        default: ''
+      appwrite_users_quota_table_id:
+        description: 'Appwrite users_quota table ID'
+        type: string
+        default: 'users_quota'
 
 concurrency:
   group: android-ci-${{ github.ref }}
@@ -211,7 +232,7 @@ jobs:
           retention-days: 30
 
       - name: Smoke build Debug APK (when release secrets are absent)
-        if: steps.release_secrets.outputs.ready != 'true'
+        if: steps.release_secrets.outputs.ready != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true)
         run: |
           flutter build apk --debug \
             --dart-define=APPWRITE_ENDPOINT=https://ci.example/v1 \
@@ -220,7 +241,7 @@ jobs:
             --dart-define=APPWRITE_USERS_QUOTA_TABLE_ID=users_quota
 
       - name: Verify Debug merged manifest permissions (smoke)
-        if: steps.release_secrets.outputs.ready != 'true'
+        if: steps.release_secrets.outputs.ready != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true)
         run: |
           python3 - <<'PY'
           import glob, sys
@@ -235,6 +256,52 @@ jobs:
                       sys.exit(f"ERROR: Forbidden permission '{perm}' found in merged manifest {path}")
           print(f"OK: Merged debug manifest verified ({len(manifests)} file(s))")
           PY
+
+      - name: Build Test Release APK (arm64-v8a)
+        if: github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true
+        env:
+          ORG_GRADLE_PROJECT_allowDebugSigning: 'true'
+          ORG_GRADLE_PROJECT_allowSampleAdMob: 'true'
+          APPWRITE_ENDPOINT: ${{ inputs.appwrite_endpoint || secrets.APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ inputs.appwrite_project_id || secrets.APPWRITE_PROJECT_ID }}
+          APPWRITE_DATABASE_ID: ${{ inputs.appwrite_database_id || secrets.APPWRITE_DATABASE_ID }}
+          APPWRITE_USERS_QUOTA_TABLE_ID: ${{ inputs.appwrite_users_quota_table_id || secrets.APPWRITE_USERS_QUOTA_TABLE_ID || 'users_quota' }}
+        run: |
+          test -n "$APPWRITE_ENDPOINT"
+          test -n "$APPWRITE_PROJECT_ID"
+          test -n "$APPWRITE_DATABASE_ID"
+          flutter build apk --release --split-per-abi --target-platform android-arm64 \
+            --dart-define=APPWRITE_ENDPOINT="$APPWRITE_ENDPOINT" \
+            --dart-define=APPWRITE_PROJECT_ID="$APPWRITE_PROJECT_ID" \
+            --dart-define=APPWRITE_DATABASE_ID="$APPWRITE_DATABASE_ID" \
+            --dart-define=APPWRITE_USERS_QUOTA_TABLE_ID="$APPWRITE_USERS_QUOTA_TABLE_ID"
+          ls -lh build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+
+      - name: Verify Test Release merged manifest permissions
+        if: github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          manifests = glob.glob("build/app/intermediates/merged_manifests/release/**/AndroidManifest.xml", recursive=True) \
+              + glob.glob("android/app/build/intermediates/merged_manifests/release/**/AndroidManifest.xml", recursive=True)
+          if not manifests:
+              sys.exit("ERROR: Release merged AndroidManifest.xml not found")
+          for path in manifests:
+              text = open(path, encoding="utf-8").read()
+              for perm in ("android.permission.QUERY_ALL_PACKAGES", "android.permission.READ_PHONE_STATE"):
+                  if perm in text:
+                      sys.exit(f"ERROR: Forbidden permission '{perm}' found in merged manifest {path}")
+          print(f"OK: Merged release manifest verified ({len(manifests)} file(s))")
+          PY
+
+      - name: Upload Test APK artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendervpn-test-arm64-apk
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Cleanup sensitive temporary files
         if: always()
