@@ -815,7 +815,7 @@ class NodesView extends ConsumerWidget {
                           : () =>
                               ref
                                   .read(configsAdapterProvider.notifier)
-                                  .getConfigs(),
+                                  .getConfigs(isManualRefresh: true),
                   child: Container(
                     width: 38,
                     height: 38,

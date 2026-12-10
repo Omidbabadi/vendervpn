@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:toastification/toastification.dart';
 import 'package:vendervpn/core/common/app/riverpod/banner_ad.dart';
+import 'package:vendervpn/core/utils/core_utils.dart';
 import 'package:vendervpn/src/admob/presention/app/adapter/admob_adapter.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
+import 'package:vendervpn/src/configs/presention/app/adapter/configs_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/dashboard/presention/widgets/custom_bottom_nav_bar.dart';
 import 'package:vendervpn/src/home/presentation/views/home_view.dart';
@@ -42,6 +44,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   /// Tracks the last CDN failure prompt `(locationCode, count)` shown so
   /// returning from `StatusScreen` prompts once per failure streak.
   String? _lastAggressivePromptKey;
+
+  /// Tracks the last backend config error notice ID shown via SnackBar so
+  /// startup / manual sync failures notify once without altering routing.
+  int? _lastConfigErrorId;
+
+  void _showConfigErrorOnce(ConfigErrorNotice notice) {
+    if (_lastConfigErrorId == notice.id) return;
+    _lastConfigErrorId = notice.id;
+    final l10n = AppLocalizations.of(context)!;
+    CoreUtils.showSnackBar(
+      context,
+      true,
+      title: l10n.failed_to_load_configs,
+      message: notice.message,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(configErrorNoticeProvider.notifier).clear(notice.id);
+      }
+    });
+  }
 
   void _showQuotaSheetOnce(DateTime at) {
     if (_lastQuotaSheetAt == at) return;
@@ -116,10 +139,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final textColor = Colours.classicAdabtiveTextColor(context);
 
     final cdnFailures = ref.watch(cdnFailureTrackerProvider);
+    final pendingConfigError = ref.watch(configErrorNoticeProvider);
 
     // Handle the case where the widget mounts while the state is already
     // ConnectionStateConnected / ConnectionStateQuotaExceeded, or after
     // returning from StatusScreen with 2+ consecutive CDN failures.
+    if (pendingConfigError != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showConfigErrorOnce(pendingConfigError);
+      });
+    }
     if (isConnected) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _requestBannerAd();
@@ -135,6 +164,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         if (mounted) _showAggressiveModePromptOnce(cdnFailures);
       });
     }
+
+    ref.listen(configErrorNoticeProvider, (previous, next) {
+      if (next != null && mounted) {
+        _showConfigErrorOnce(next);
+      }
+    });
 
     ref.listen(cdnFailureTrackerProvider, (previous, next) {
       if (next.count == 0) {

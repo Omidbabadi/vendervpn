@@ -17,8 +17,6 @@ import 'package:vendervpn/src/home/presentation/views/home_view.dart';
 import '../../../../core/common/app/cache_helper.dart';
 import '../../../../core/services/injection_container.dart';
 import '../../../../core/widgets/app_logo.dart';
-import '../../../info_screen/presention/views/status_screen.dart';
-import '../../../info_screen/presention/views/utils/status_utils.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -96,14 +94,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     ref.watch(currentThemeProvider);
     ref.listen(configsAdapterProvider, (previous, next) async {
       if (!mounted) return;
-      if (next is ConfigsLoaded) {
+      if (next is ConfigsLoaded || next is ConfigsError) {
         context.go(HomeView.path);
-      }
-      if (next is ConfigsError) {
-        context.go(
-          StatusScreen.path,
-          extra: StatusUtils(next.message, Status.configsError),
-        );
       }
     });
     return Scaffold(

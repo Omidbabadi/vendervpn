@@ -19,6 +19,36 @@ import '../../../../../l10n/app_localizations.dart';
 part 'configs_adapter.g.dart';
 part 'configs_state.dart';
 
+class ConfigErrorNotice {
+  const ConfigErrorNotice({required this.id, required this.message});
+
+  final int id;
+  final String message;
+}
+
+class ConfigErrorNoticeNotifier extends Notifier<ConfigErrorNotice?> {
+  int _seq = 0;
+
+  @override
+  ConfigErrorNotice? build() => null;
+
+  void report(String message) {
+    _seq++;
+    state = ConfigErrorNotice(id: _seq, message: message);
+  }
+
+  void clear(int id) {
+    if (state?.id == id) state = null;
+  }
+}
+
+/// One-shot, non-blocking notification for backend config fetch errors so
+/// UI surfaces a SnackBar without altering app routing or VPN/config state.
+final configErrorNoticeProvider =
+    NotifierProvider<ConfigErrorNoticeNotifier, ConfigErrorNotice?>(
+      ConfigErrorNoticeNotifier.new,
+    );
+
 @Riverpod(keepAlive: true)
 class ConfigsAdapter extends _$ConfigsAdapter {
   @override
@@ -32,15 +62,18 @@ class ConfigsAdapter extends _$ConfigsAdapter {
   late GetCachedConfigs _getCachedConfigs;
   final _cacheHelper = sl<CacheHelper>();
 
-  Future<void> getConfigs() async {
+  Future<void> getConfigs({bool isManualRefresh = false}) async {
     if (!Platform.isAndroid) return;
+    final previousState = state;
     state = const ConfigsLoading();
     final result = await _getConfigs.call();
     if (!ref.mounted) return;
     await result.fold(
       (l) async {
-        // Offline / provisioning failure fallback: serve previously cached
-        // cloud configs first, then user-imported local configs.
+        // Offline / provisioning failure fallback: never block routing or
+        // disrupt local-node users. Serve cached cloud configs or local
+        // configs silently, and notify via SnackBar only when the user has
+        // no nodes at all or explicitly tapped manual Cloud Sync.
         final cachedResult = await _getCachedConfigs.call();
         if (!ref.mounted) return;
         final cachedCloud = cachedResult.fold(
@@ -60,6 +93,9 @@ class ConfigsAdapter extends _$ConfigsAdapter {
               .read(currentConfigProvider.notifier)
               .getCachedSelctedConfig(selected);
           state = ConfigsLoaded(cachedCloud);
+          if (isManualRefresh) {
+            ref.read(configErrorNoticeProvider.notifier).report(l.message);
+          }
           return;
         }
 
@@ -72,9 +108,17 @@ class ConfigsAdapter extends _$ConfigsAdapter {
               .read(currentConfigProvider.notifier)
               .getCachedSelctedConfig(selectedLocal);
           state = ConfigsLoaded(localConfigs);
+          if (isManualRefresh) {
+            ref.read(configErrorNoticeProvider.notifier).report(l.message);
+          }
           return;
         }
-        state = ConfigsError(l.message);
+
+        state =
+            previousState is ConfigsLoaded
+                ? previousState
+                : const ConfigsLoaded(<Config>[]);
+        ref.read(configErrorNoticeProvider.notifier).report(l.message);
       },
       (r) async {
         ref.read(currentConfigsListProvider.notifier).setConfigs(r);

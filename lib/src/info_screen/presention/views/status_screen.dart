@@ -15,12 +15,11 @@ import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import '../../../../core/common/app/riverpod/theme/current_theme.dart';
 import '../../../../core/res/styles/colors.dart';
 import '../../../../l10n/app_localizations.dart';
-import '../../../configs/presention/app/adapter/configs_adapter.dart';
 import '../../../home/presentation/views/home_view.dart';
 import '../../../nodes/presentation/views/nodes_view.dart';
 import 'utils/status_utils.dart';
 
-enum Status { loading, success, error, idle, connecting, configsError }
+enum Status { loading, success, error, idle, connecting }
 
 class StatusScreen extends ConsumerStatefulWidget {
   const StatusScreen({super.key, this.status});
@@ -80,7 +79,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
     return switch (s) {
       Status.success => OrbMood.connected,
       Status.connecting || Status.loading => OrbMood.connecting,
-      Status.error || Status.configsError => OrbMood.error,
+      Status.error => OrbMood.error,
       Status.idle => OrbMood.disconnected,
     };
   }
@@ -89,7 +88,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
     return switch (s) {
       Status.success => 'ONLINE',
       Status.connecting || Status.loading => 'LINKING',
-      Status.error || Status.configsError => 'ERROR',
+      Status.error => 'ERROR',
       Status.idle => 'IDLE',
     };
   }
@@ -97,7 +96,6 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final configsState = ref.watch(configsAdapterProvider);
     ref.watch(currentThemeProvider);
     final connectedConfig = ref.watch(currentConfigProvider);
     final ipSession = ref.watch(ipSessionProvider);
@@ -113,7 +111,6 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
       Status.error: l10n.error,
       Status.connecting: l10n.connecting,
       Status.idle: l10n.idle,
-      Status.configsError: l10n.failed_to_load_configs,
     };
 
     ref.listen(connectionAdapterProvider, (p, next) {
@@ -154,22 +151,10 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
       }
     });
 
-    ref.listen(configsAdapterProvider, (p, n) {
-      if (n is ConfigsLoaded) {
-        context.go(HomeView.path);
-      }
-      if (n is ConfigsError) {
-        _statusNotifier.value = StatusUtils(n.message, Status.configsError)
-          ..showBackButton = false;
-      }
-    });
-
     return ValueListenableBuilder<StatusUtils>(
       valueListenable: _statusNotifier,
       builder: (context, status, _) {
-        final isErrorOrConfigsError =
-            status.status == Status.configsError ||
-            configsState is ConfigsError;
+        final isError = status.status == Status.error;
         final isSuccess = status.status == Status.success;
         final isConnecting =
             status.status == Status.connecting ||
@@ -179,7 +164,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
         final targetAccentColor =
             isSuccess
                 ? Colours.orbCyan
-                : isErrorOrConfigsError
+                : isError
                 ? Colours.orbRose
                 : Colours.orbViolet;
 
@@ -570,7 +555,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                       const SizedBox(height: 16),
 
                       // ─── Bottom Action Buttons ───
-                      if (isErrorOrConfigsError)
+                      if (isError)
                         Row(
                           children: [
                             Expanded(
@@ -615,8 +600,8 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                                 ),
                                 onPressed: () {
                                   ref
-                                      .read(configsAdapterProvider.notifier)
-                                      .getConfigs();
+                                      .read(connectionAdapterProvider.notifier)
+                                      .startConnection();
                                 },
                                 icon: const Icon(
                                   Icons.refresh_rounded,
