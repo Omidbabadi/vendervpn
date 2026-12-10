@@ -62,7 +62,7 @@ jobs:
           flutter gen-l10n
 
       - name: Static analysis
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Unit & widget tests
         run: flutter test

@@ -9,7 +9,7 @@ import 'package:vendervpn/src/cloud_node/data/repo/cloud_node_repo_impl.dart';
 import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart';
 
 class _InMemoryCloudLocal implements CloudNodeLocalDatasrc {
-  _InMemoryCloudLocal({this.snapshot, this.boundUserId});
+  _InMemoryCloudLocal();
 
   @override
   CloudNodeProfile? snapshot;

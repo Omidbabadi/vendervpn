@@ -59,7 +59,6 @@ class CloudNodeRepoImpl implements CloudNodeRepo {
           await _local.saveSnapshot(fresh);
           return fresh;
         }
-        return _provision(userId);
       } on ServerException catch (e) {
         // Fall back to provisioning only when the row is missing (404).
         if (e.statusCode != 404) rethrow;
