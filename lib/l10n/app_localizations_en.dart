@@ -656,4 +656,69 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get logs_android_only => 'Engine logs are only available on Android.';
+
+  @override
+  String get tap_to_choose_node => 'Tap to choose a server';
+
+  @override
+  String get ip_copied_title => 'IP Copied';
+
+  @override
+  String get tap_to_copy_ip => 'Tap to copy exit IP';
+
+  @override
+  String get back_to_home => 'Back to Home';
+
+  @override
+  String get open_vpn_status => 'Open VPN status';
+
+  @override
+  String get sync_cloud_nodes => 'Sync cloud nodes';
+
+  @override
+  String get search_local_nodes_hint => 'Search nodes, country, protocol...';
+
+  @override
+  String get sort_default => 'Default';
+
+  @override
+  String get sort_fastest => 'Fastest';
+
+  @override
+  String get clean_dead_nodes => 'Clean Dead';
+
+  @override
+  String get clean_dead_nodes_title => 'Clean Dead Nodes?';
+
+  @override
+  String clean_dead_nodes_msg(String count) {
+    return 'Remove $count unreachable local node(s)?';
+  }
+
+  @override
+  String get dead_nodes_cleaned_title => 'Dead Nodes Cleaned';
+
+  @override
+  String get no_dead_nodes_msg =>
+      'No unreachable nodes to remove. Run Ping All first.';
+
+  @override
+  String get undo_action => 'Undo';
+
+  @override
+  String node_deleted_msg(String name) {
+    return 'Removed $name';
+  }
+
+  @override
+  String get no_matching_nodes => 'No matching local nodes';
+
+  @override
+  String get node_edit_action => 'Edit node';
+
+  @override
+  String get node_delete_action => 'Delete node';
+
+  @override
+  String get node_ping_action => 'Test latency';
 }

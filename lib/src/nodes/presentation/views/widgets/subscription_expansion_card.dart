@@ -151,86 +151,111 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                         ),
                       ),
                       if (subscription != null) ...[
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          onTap: () async {
-                            if (isRefreshing) return;
-                            HapticFeedback.lightImpact();
-                            final sub = subscription!;
-                            final uiNotifier = ref.read(
-                              nodesViewUiStateProvider.notifier,
-                            );
-                            final localConfigsNotifier = ref.read(
-                              localConfigsListProvider.notifier,
-                            );
-                            uiNotifier.setSubRefreshing(sub.id, true);
-                            try {
-                              final count = await localConfigsNotifier
-                                  .refreshSubscription(subscription!);
-                              if (!context.mounted) return;
-                              CoreUtils.showSnackBar(
-                                context,
-                                false,
-                                title: l10n.subscription_updated_title,
-                                message:
-                                    '${subscription!.name} ($count)',
-                              );
-                            } catch (e) {
-                              if (!context.mounted) return;
-                              CoreUtils.showSnackBar(
-                                context,
-                                true,
-                                title: l10n.sync_failed_title,
-                                message: e.toString(),
-                              );
-                            } finally {
-                              uiNotifier.setSubRefreshing(sub.id, false);
-                            }
-                          },
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: Colours.softChipBg(context),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.refresh_rounded,
-                              size: 16,
-                              color: textColor.withValues(alpha: 0.75),
+                        Semantics(
+                          button: true,
+                          label: l10n.update_subscription,
+                          child: Tooltip(
+                            message: l10n.update_subscription,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () async {
+                                if (isRefreshing) return;
+                                HapticFeedback.lightImpact();
+                                final sub = subscription!;
+                                final uiNotifier = ref.read(
+                                  nodesViewUiStateProvider.notifier,
+                                );
+                                final localConfigsNotifier = ref.read(
+                                  localConfigsListProvider.notifier,
+                                );
+                                uiNotifier.setSubRefreshing(sub.id, true);
+                                try {
+                                  final count = await localConfigsNotifier
+                                      .refreshSubscription(subscription!);
+                                  if (!context.mounted) return;
+                                  CoreUtils.showSnackBar(
+                                    context,
+                                    false,
+                                    title: l10n.subscription_updated_title,
+                                    message: '${subscription!.name} ($count)',
+                                  );
+                                } catch (e) {
+                                  if (!context.mounted) return;
+                                  CoreUtils.showSnackBar(
+                                    context,
+                                    true,
+                                    title: l10n.sync_failed_title,
+                                    message: e.toString(),
+                                  );
+                                } finally {
+                                  uiNotifier.setSubRefreshing(sub.id, false);
+                                }
+                              },
+                              child: SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Center(
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: Colours.softChipBg(context),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.refresh_rounded,
+                                      size: 16,
+                                      color: textColor.withValues(alpha: 0.75),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        GestureDetector(
-                          onTap: () async {
-                            HapticFeedback.lightImpact();
-                            final localConfigsNotifier = ref.read(
-                              localConfigsListProvider.notifier,
-                            );
-                            await localConfigsNotifier
-                                .removeSubscriptionAndNodes(subscription!);
-                            if (!context.mounted) return;
-                            CoreUtils.showSnackBar(
-                              context,
-                              false,
-                              title: l10n.subscription_removed_title,
-                              message: subscription!.name,
-                            );
-                          },
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: Colours.pastelRoseBg.withValues(
-                                alpha: 0.7,
+                        Semantics(
+                          button: true,
+                          label: l10n.delete,
+                          child: Tooltip(
+                            message: l10n.delete,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () async {
+                                HapticFeedback.lightImpact();
+                                final localConfigsNotifier = ref.read(
+                                  localConfigsListProvider.notifier,
+                                );
+                                await localConfigsNotifier
+                                    .removeSubscriptionAndNodes(subscription!);
+                                if (!context.mounted) return;
+                                CoreUtils.showSnackBar(
+                                  context,
+                                  false,
+                                  title: l10n.subscription_removed_title,
+                                  message: subscription!.name,
+                                );
+                              },
+                              child: SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Center(
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: Colours.pastelRoseBg.withValues(
+                                        alpha: 0.7,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 16,
+                                      color: Colours.pastelRoseFg,
+                                    ),
+                                  ),
+                                ),
                               ),
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 16,
-                              color: Colours.pastelRoseFg,
                             ),
                           ),
                         ),
@@ -264,7 +289,7 @@ class SubscriptionExpansionCard extends ConsumerWidget {
           AnimatedCrossFade(
             firstChild: const SizedBox.shrink(),
             secondChild: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 6),
               child:
                   isRefreshing
                       ? const Center(
@@ -532,30 +557,41 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    final urlMatch = RegExp(
-                      r'https?://\S+',
-                    ).firstMatch(userInfo.announce!);
-                    final textToCopy =
-                        urlMatch != null
-                            ? urlMatch.group(0)!
-                            : userInfo.announce!;
-                    Clipboard.setData(ClipboardData(text: textToCopy));
-                    CoreUtils.showSnackBar(
-                      context,
-                      false,
-                      title: l10n.succesful,
-                      message: textToCopy,
-                    );
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: Icon(
-                      Icons.copy_rounded,
-                      size: 13.5,
-                      color: textColor.withValues(alpha: 0.55),
+                Semantics(
+                  button: true,
+                  label: l10n.logs_copy,
+                  child: Tooltip(
+                    message: l10n.logs_copy,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        final urlMatch = RegExp(
+                          r'https?://\S+',
+                        ).firstMatch(userInfo.announce!);
+                        final textToCopy =
+                            urlMatch != null
+                                ? urlMatch.group(0)!
+                                : userInfo.announce!;
+                        Clipboard.setData(ClipboardData(text: textToCopy));
+                        CoreUtils.showSnackBar(
+                          context,
+                          false,
+                          title: l10n.succesful,
+                          message: textToCopy,
+                        );
+                      },
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: Icon(
+                            Icons.copy_rounded,
+                            size: 15,
+                            color: textColor.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

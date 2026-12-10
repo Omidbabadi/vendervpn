@@ -83,8 +83,8 @@ class CloudLocationTile extends StatelessWidget {
           children: [
             // Flag Avatar
             Container(
-              width: 42,
-              height: 42,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Colours.softChipBg(context),
@@ -183,15 +183,25 @@ class CloudLocationTile extends StatelessWidget {
                 ],
               )
             else
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: (isBusy || onTestPing == null) ? null : onTestPing,
-                child: const Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Icon(
-                    Icons.network_check_rounded,
-                    size: 18,
-                    color: Colours.subtitleGrey,
+              Semantics(
+                button: true,
+                label: l10n.node_ping_action,
+                child: Tooltip(
+                  message: l10n.node_ping_action,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: (isBusy || onTestPing == null) ? null : onTestPing,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: Icon(
+                          Icons.network_check_rounded,
+                          size: 19,
+                          color: Colours.subtitleGrey,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),

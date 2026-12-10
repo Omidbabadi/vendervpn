@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
+import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/entities/vpn_service_state.dart';
 import 'package:vendervpn/core/common/entities/vpn_status.dart';
 import 'package:vendervpn/core/common/singelton/core.dart';
+import 'package:vendervpn/core/services/injection_container.dart';
+import 'package:vendervpn/src/connection/data/datasrc/v2ray_config_patcher.dart';
 import 'package:vendervpn/src/connection/data/models/vpn_status_mapper.dart';
 
 import '../../../../core/errors/exceptions.dart';
@@ -54,13 +57,34 @@ abstract class ConnectionDatasrc {
 class ConnectionDatasrcImpl implements ConnectionDatasrc {
   /// [status] is fed by the plugin's `onStatusChanged` callback (see the DI
   /// setup); this class turns it into a stream of domain entities.
-  ConnectionDatasrcImpl(this._v2ray, this._status) {
+  ConnectionDatasrcImpl(
+    this._v2ray,
+    this._status, {
+    CacheHelper? cacheHelper,
+  }) : _cacheHelper = cacheHelper {
     _status.addListener(_forward);
   }
 
   final V2ray _v2ray;
   final ValueNotifier<V2RayStatus> _status;
+  final CacheHelper? _cacheHelper;
   bool _isInitialized = false;
+
+  CacheHelper? _resolveCacheHelper() {
+    if (_cacheHelper != null) return _cacheHelper;
+    return sl.isRegistered<CacheHelper>() ? sl<CacheHelper>() : null;
+  }
+
+  String _applyRoutingPatches(String config) {
+    final cache = _resolveCacheHelper();
+    if (cache == null) return config;
+    return V2rayConfigPatcher.patch(
+      config,
+      directIran: cache.directIranEnabled,
+      dnsPreset: cache.dnsPreset,
+      tlsFragment: cache.tlsFragmentEnabled,
+    );
+  }
 
   // Sync so listeners see every update in order, exactly as the plugin sent
   // them (the cloud usage meter counts deltas between updates).
@@ -165,11 +189,13 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
               ? bypassSubnets
               : Constants.subnets;
 
+      final patchedConfig = _applyRoutingPatches(config);
+
       markedConnected = true;
       Cache.instance.setVpnDisconnected(false);
       await _v2ray.startV2Ray(
         remark: remark,
-        config: config,
+        config: patchedConfig,
         blockedApps: blockedApps,
         allowedApplications: allowedApplications,
         excludeSelf: excludeSelf,

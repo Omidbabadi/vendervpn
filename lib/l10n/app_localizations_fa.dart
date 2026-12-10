@@ -653,4 +653,69 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get logs_android_only =>
       'لاگ‌های موتور فقط در اندروید در دسترس هستند.';
+
+  @override
+  String get tap_to_choose_node => 'برای انتخاب سرور ضربه بزنید';
+
+  @override
+  String get ip_copied_title => 'آی‌پی کپی شد';
+
+  @override
+  String get tap_to_copy_ip => 'برای کپی آی‌پی خروجی ضربه بزنید';
+
+  @override
+  String get back_to_home => 'بازگشت به خانه';
+
+  @override
+  String get open_vpn_status => 'مشاهده وضعیت VPN';
+
+  @override
+  String get sync_cloud_nodes => 'همگام‌سازی سرورهای ابری';
+
+  @override
+  String get search_local_nodes_hint => 'جستجوی سرور، کشور یا پروتکل...';
+
+  @override
+  String get sort_default => 'پیش‌فرض';
+
+  @override
+  String get sort_fastest => 'سریع‌ترین';
+
+  @override
+  String get clean_dead_nodes => 'پاک‌سازی غیرفعال‌ها';
+
+  @override
+  String get clean_dead_nodes_title => 'حذف سرورهای غیرفعال؟';
+
+  @override
+  String clean_dead_nodes_msg(String count) {
+    return 'آیا $count سرور محلی غیرفعال حذف شوند؟';
+  }
+
+  @override
+  String get dead_nodes_cleaned_title => 'سرورهای غیرفعال حذف شدند';
+
+  @override
+  String get no_dead_nodes_msg =>
+      'سرور غیرفعالی برای حذف وجود ندارد. ابتدا تست پینگ همه را اجرا کنید.';
+
+  @override
+  String get undo_action => 'بازگردانی';
+
+  @override
+  String node_deleted_msg(String name) {
+    return 'سرور $name حذف شد';
+  }
+
+  @override
+  String get no_matching_nodes => 'سرور محلی مطابقی یافت نشد';
+
+  @override
+  String get node_edit_action => 'ویرایش سرور';
+
+  @override
+  String get node_delete_action => 'حذف سرور';
+
+  @override
+  String get node_ping_action => 'تست پینگ';
 }

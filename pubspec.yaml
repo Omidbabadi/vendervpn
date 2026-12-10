@@ -27,7 +27,7 @@ dependencies:
   flutter_v2ray_client:
     git:
       url: https://github.com/Omidbabadi/flutter_v2ray_client.git
-      ref: 3b60163513fedbae1ea7da618dd91938829d0bc1
+      ref: 682fe2fae54b8fe8e0aed18b2d239954172f4009
   google_mobile_ads: ^9.1.0
   toastification: ^3.0.3
   mobile_scanner: ^7.0.0

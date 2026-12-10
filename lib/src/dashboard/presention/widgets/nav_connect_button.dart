@@ -58,8 +58,8 @@ class NavConnectButton extends StatelessWidget {
                         Colours.orbEmerald,
                         Color(0xFF059669),
                       ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
                     )
                   : null,
               border: Border.all(

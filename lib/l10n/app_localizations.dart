@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -1303,6 +1300,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Engine logs are only available on Android.'**
   String get logs_android_only;
+
+  /// No description provided for @tap_to_choose_node.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to choose a server'**
+  String get tap_to_choose_node;
+
+  /// No description provided for @ip_copied_title.
+  ///
+  /// In en, this message translates to:
+  /// **'IP Copied'**
+  String get ip_copied_title;
+
+  /// No description provided for @tap_to_copy_ip.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to copy exit IP'**
+  String get tap_to_copy_ip;
+
+  /// No description provided for @back_to_home.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to Home'**
+  String get back_to_home;
+
+  /// No description provided for @open_vpn_status.
+  ///
+  /// In en, this message translates to:
+  /// **'Open VPN status'**
+  String get open_vpn_status;
+
+  /// No description provided for @sync_cloud_nodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync cloud nodes'**
+  String get sync_cloud_nodes;
+
+  /// No description provided for @search_local_nodes_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search nodes, country, protocol...'**
+  String get search_local_nodes_hint;
+
+  /// No description provided for @sort_default.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get sort_default;
+
+  /// No description provided for @sort_fastest.
+  ///
+  /// In en, this message translates to:
+  /// **'Fastest'**
+  String get sort_fastest;
+
+  /// No description provided for @clean_dead_nodes.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean Dead'**
+  String get clean_dead_nodes;
+
+  /// No description provided for @clean_dead_nodes_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Clean Dead Nodes?'**
+  String get clean_dead_nodes_title;
+
+  /// No description provided for @clean_dead_nodes_msg.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {count} unreachable local node(s)?'**
+  String clean_dead_nodes_msg(String count);
+
+  /// No description provided for @dead_nodes_cleaned_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Dead Nodes Cleaned'**
+  String get dead_nodes_cleaned_title;
+
+  /// No description provided for @no_dead_nodes_msg.
+  ///
+  /// In en, this message translates to:
+  /// **'No unreachable nodes to remove. Run Ping All first.'**
+  String get no_dead_nodes_msg;
+
+  /// No description provided for @undo_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get undo_action;
+
+  /// No description provided for @node_deleted_msg.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed {name}'**
+  String node_deleted_msg(String name);
+
+  /// No description provided for @no_matching_nodes.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching local nodes'**
+  String get no_matching_nodes;
+
+  /// No description provided for @node_edit_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit node'**
+  String get node_edit_action;
+
+  /// No description provided for @node_delete_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete node'**
+  String get node_delete_action;
+
+  /// No description provided for @node_ping_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Test latency'**
+  String get node_ping_action;
 }
 
 class _AppLocalizationsDelegate

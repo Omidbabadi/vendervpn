@@ -55,64 +55,91 @@ class _ConnectionButtonState extends ConsumerState<ConnectionButton> {
             ? OrbMood.error
             : OrbMood.disconnected;
 
+    final actionLabel =
+        isConnected
+            ? l10n.disconnect
+            : isConnecting
+            ? l10n.connecting
+            : l10n.connect;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         // Iridescent Liquid Orb Face — wiggles ONLY when tapped
-        OrbFaceWidget(
-          key: _orbKey,
-          mood: mood,
-          size: 224,
-          showSatellites: true,
-          connectionMode: connectionMode,
-          onTap: () => _toggleTunnel(adapter, isConnected, isConnecting),
-        ),
-        const SizedBox(height: 14),
-
-        GestureDetector(
-          onTap: () {
-            _orbKey.currentState?.triggerWiggle();
-            _toggleTunnel(adapter, isConnected, isConnecting);
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 260),
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colours.softChipBg(context),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: Colours.subtleBorder(context)),
+        Semantics(
+          button: true,
+          label: actionLabel,
+          child: Tooltip(
+            message: actionLabel,
+            child: OrbFaceWidget(
+              key: _orbKey,
+              mood: mood,
+              size: 224,
+              showSatellites: true,
+              connectionMode: connectionMode,
+              onTap: () => _toggleTunnel(adapter, isConnected, isConnecting),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color:
-                        isConnected
-                            ? Colours.orbEmerald
-                            : isConnecting
-                            ? Colours.orbViolet
-                            : Colours.orbCoral,
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        Semantics(
+          button: true,
+          label: actionLabel,
+          child: Tooltip(
+            message: actionLabel,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _orbKey.currentState?.triggerWiggle();
+                _toggleTunnel(adapter, isConnected, isConnecting);
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Center(
+                  widthFactor: 1.0,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 260),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colours.softChipBg(context),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: Colours.subtleBorder(context)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color:
+                                isConnected
+                                    ? Colours.orbEmerald
+                                    : isConnecting
+                                    ? Colours.orbViolet
+                                    : Colours.orbCoral,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          actionLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: textColor.withValues(alpha: 0.85),
+                            letterSpacing: 0.2,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  isConnected
-                      ? l10n.disconnect
-                      : isConnecting
-                      ? l10n.connecting
-                      : l10n.connect,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: textColor.withValues(alpha: 0.85),
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

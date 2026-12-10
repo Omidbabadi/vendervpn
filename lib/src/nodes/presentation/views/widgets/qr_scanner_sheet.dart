@@ -58,7 +58,7 @@ class _QrScannerSheetState extends State<QrScannerSheet>
 
     return Container(
       height: MediaQuery.sizeOf(context).height * 0.76,
-      margin: EdgeInsets.fromLTRB(
+      margin: EdgeInsetsDirectional.fromSTEB(
         12,
         0,
         12,
@@ -103,9 +103,11 @@ class _QrScannerSheetState extends State<QrScannerSheet>
               ),
               const SizedBox(width: 8),
               IconButton(
+                tooltip: 'Flash',
                 onPressed: () => _scannerController.toggleTorch(),
                 style: IconButton.styleFrom(
                   backgroundColor: Colours.softChipBg(context),
+                  minimumSize: const Size(44, 44),
                 ),
                 icon: Icon(
                   Icons.flash_on_rounded,
@@ -115,9 +117,11 @@ class _QrScannerSheetState extends State<QrScannerSheet>
               ),
               const SizedBox(width: 6),
               IconButton(
+                tooltip: 'Switch camera',
                 onPressed: () => _scannerController.switchCamera(),
                 style: IconButton.styleFrom(
                   backgroundColor: Colours.softChipBg(context),
+                  minimumSize: const Size(44, 44),
                 ),
                 icon: Icon(
                   Icons.cameraswitch_rounded,
@@ -127,9 +131,11 @@ class _QrScannerSheetState extends State<QrScannerSheet>
               ),
               const SizedBox(width: 6),
               IconButton(
+                tooltip: l10n.cancel,
                 onPressed: () => Navigator.of(context).pop(),
                 style: IconButton.styleFrom(
                   backgroundColor: Colours.softChipBg(context),
+                  minimumSize: const Size(44, 44),
                 ),
                 icon: Icon(
                   Icons.close_rounded,
@@ -154,18 +160,20 @@ class _QrScannerSheetState extends State<QrScannerSheet>
                   ),
 
                   // Viewfinder Box + Scanning Line
-                  SizedBox(
-                    width: 230,
-                    height: 230,
-                    child: AnimatedBuilder(
-                      animation: _laserController,
-                      builder: (context, _) {
-                        return CustomPaint(
-                          painter: _QrViewfinderPainter(
-                            scanProgress: _laserController.value,
-                          ),
-                        );
-                      },
+                  RepaintBoundary(
+                    child: SizedBox(
+                      width: 230,
+                      height: 230,
+                      child: AnimatedBuilder(
+                        animation: _laserController,
+                        builder: (context, _) {
+                          return CustomPaint(
+                            painter: _QrViewfinderPainter(
+                              scanProgress: _laserController.value,
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ],

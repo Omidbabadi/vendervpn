@@ -29,8 +29,11 @@ class FastestServerCard extends StatelessWidget {
     final surfaceColor = Colours.cardSurface(context);
     final isFastestActive = isConnected && isSelected;
 
-    return Bounceable(
-      onTap: isAutoConnecting ? null : onTap,
+    return Semantics(
+      button: true,
+      label: l10n.fastest_server,
+      child: Bounceable(
+        onTap: isAutoConnecting ? null : onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 220),
         margin: const EdgeInsets.only(bottom: 12),
@@ -51,8 +54,8 @@ class FastestServerCard extends StatelessWidget {
           children: [
             // Electric / Speed Lightning Avatar
             Container(
-              width: 42,
-              height: 42,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
@@ -60,8 +63,8 @@ class FastestServerCard extends StatelessWidget {
                     Colours.orbEmerald.withValues(alpha: 0.18),
                     Colours.orbCyan.withValues(alpha: 0.12),
                   ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
                 ),
                 border: Border.all(
                   color: Colours.orbEmerald.withValues(alpha: 0.45),
@@ -267,6 +270,7 @@ class FastestServerCard extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

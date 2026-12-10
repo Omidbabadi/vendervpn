@@ -363,5 +363,35 @@
   "logs_filter_info": "Info",
   "logs_filter_other": "Other",
   "logs_empty": "No log lines yet. Connect to a node and they will appear here.",
-  "logs_android_only": "Engine logs are only available on Android."
+  "logs_android_only": "Engine logs are only available on Android.",
+  "tap_to_choose_node": "Tap to choose a server",
+  "ip_copied_title": "IP Copied",
+  "tap_to_copy_ip": "Tap to copy exit IP",
+  "back_to_home": "Back to Home",
+  "open_vpn_status": "Open VPN status",
+  "sync_cloud_nodes": "Sync cloud nodes",
+  "search_local_nodes_hint": "Search nodes, country, protocol...",
+  "sort_default": "Default",
+  "sort_fastest": "Fastest",
+  "clean_dead_nodes": "Clean Dead",
+  "clean_dead_nodes_title": "Clean Dead Nodes?",
+  "clean_dead_nodes_msg": "Remove {count} unreachable local node(s)?",
+  "@clean_dead_nodes_msg": {
+    "placeholders": {
+      "count": {"type": "String"}
+    }
+  },
+  "dead_nodes_cleaned_title": "Dead Nodes Cleaned",
+  "no_dead_nodes_msg": "No unreachable nodes to remove. Run Ping All first.",
+  "undo_action": "Undo",
+  "node_deleted_msg": "Removed {name}",
+  "@node_deleted_msg": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "no_matching_nodes": "No matching local nodes",
+  "node_edit_action": "Edit node",
+  "node_delete_action": "Delete node",
+  "node_ping_action": "Test latency"
 }

@@ -127,23 +127,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     ref.read(admobAdapterProvider.notifier).showBannerAd(width);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final currentTheme = ref.watch(currentThemeProvider);
-    final connectionState = ref.watch(connectionAdapterProvider);
-    final isConnected = connectionState is ConnectionStateConnected;
-    final location = widget.state.uri.path;
-    final currentIndex = _activeIndex(location);
-    final scaffoldBg = Colours.scaffoldBg(context);
-    final surfaceColor = Colours.cardSurface(context);
-    final textColor = Colours.classicAdabtiveTextColor(context);
-
-    final cdnFailures = ref.watch(cdnFailureTrackerProvider);
-    final pendingConfigError = ref.watch(configErrorNoticeProvider);
-
-    // Handle the case where the widget mounts while the state is already
-    // ConnectionStateConnected / ConnectionStateQuotaExceeded, or after
-    // returning from StatusScreen with 2+ consecutive CDN failures.
+  void _schedulePostFrameEffects({
+    required ConfigErrorNotice? pendingConfigError,
+    required bool isConnected,
+    required DateTime? quotaExceededAt,
+    required CdnFailureState cdnFailures,
+  }) {
     if (pendingConfigError != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showConfigErrorOnce(pendingConfigError);
@@ -153,9 +142,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _requestBannerAd();
       });
-    } else if (connectionState is ConnectionStateQuotaExceeded) {
+    } else if (quotaExceededAt != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _showQuotaSheetOnce(connectionState.at);
+        if (mounted) _showQuotaSheetOnce(quotaExceededAt);
       });
     }
     if (cdnFailures.count >= 2 &&
@@ -164,7 +153,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         if (mounted) _showAggressiveModePromptOnce(cdnFailures);
       });
     }
+  }
 
+  void _registerListeners() {
     ref.listen(configErrorNoticeProvider, (previous, next) {
       if (next != null && mounted) {
         _showConfigErrorOnce(next);
@@ -189,12 +180,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
         );
       } else if (next is ConnectionStateConnected) {
-        // Transition path: VPN just finished connecting this session.
         _requestBannerAd();
       } else if (next is ConnectionStateDisconnected ||
           next is ConnectionStateError ||
           next is ConnectionStateQuotaExceeded) {
-        // Reset the flag so the banner loads again on the next connection.
         _bannerRequested = false;
         ref.read(loadedBannerAdProvider.notifier).clearBannerAd();
         if (next is ConnectionStateQuotaExceeded) {
@@ -202,6 +191,31 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         }
       }
     });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final currentTheme = ref.watch(currentThemeProvider);
+    final connectionState = ref.watch(connectionAdapterProvider);
+    final isConnected = connectionState is ConnectionStateConnected;
+    final currentIndex = _activeIndex(widget.state.uri.path);
+    final scaffoldBg = Colours.scaffoldBg(context);
+    final surfaceColor = Colours.cardSurface(context);
+    final textColor = Colours.classicAdabtiveTextColor(context);
+    final cdnFailures = ref.watch(cdnFailureTrackerProvider);
+    final pendingConfigError = ref.watch(configErrorNoticeProvider);
+
+    _schedulePostFrameEffects(
+      pendingConfigError: pendingConfigError,
+      isConnected: isConnected,
+      quotaExceededAt:
+          connectionState is ConnectionStateQuotaExceeded
+              ? connectionState.at
+              : null,
+      cdnFailures: cdnFailures,
+    );
+    _registerListeners();
 
     return Scaffold(
       key: DashboardUtils.scaffoldKey,
@@ -213,174 +227,225 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             bottom: false,
             child: Column(
               children: [
-                // ─── Top Minimalist Header (Matches Reference Image 1) ───
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 6),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      // Top-left circular status/shield button with notification dot
-                      GestureDetector(
-                        onTap: () {
-                          context.go(
-                            StatusScreen.path,
-                            extra: StatusUtils(
-                              isConnected
-                                  ? AppLocalizations.of(context)!.succesful
-                                  : AppLocalizations.of(context)!.idle,
-                              isConnected ? Status.success : Status.idle,
-                            ),
-                          );
-                        },
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: surfaceColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colours.subtleBorder(context),
-                                ),
-                                boxShadow: Colours.softCardShadow(context),
-                              ),
-                              child: Icon(
-                                Icons.shield_outlined,
-                                size: 19,
-                                color: textColor.withValues(alpha: 0.8),
-                              ),
-                            ),
-                            Positioned(
-                              top: 1,
-                              right: 1,
-                              child: Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color:
-                                      isConnected
-                                          ? Colours.orbEmerald
-                                          : Colours.orbCoral,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: surfaceColor,
-                                    width: 1.8,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Center Brand + BETA Badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: surfaceColor,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colours.subtleBorder(context),
-                          ),
-                          boxShadow: Colours.softCardShadow(context),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'VenderVPN',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
-                                color: textColor,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colours.pastelLilacBg,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: const Text(
-                                'BETA',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w900,
-                                  color: Colours.pastelLilacFg,
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Top-right circular theme toggle button (like Reference Image 1 top-right icon)
-                      GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          ref
-                              .read(currentThemeProvider.notifier)
-                              .toggleTheme(currentTheme);
-                        },
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colours.subtleBorder(context),
-                            ),
-                            boxShadow: Colours.softCardShadow(context),
-                          ),
-                          child: Icon(
-                            _getThemeIcon(currentTheme),
-                            size: 19,
-                            color: textColor.withValues(alpha: 0.8),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                _buildTopHeader(
+                  context: context,
+                  l10n: l10n,
+                  isConnected: isConnected,
+                  currentTheme: currentTheme,
+                  surfaceColor: surfaceColor,
+                  textColor: textColor,
                 ),
-
                 Expanded(child: widget.child),
               ],
             ),
           ),
+          _buildBottomNavBar(context, currentIndex),
+        ],
+      ),
+    );
+  }
 
-          // ─── Custom Floating 3-Tab Bottom Navigation Bar ("Home, Nodes, Setting") ───
-          Positioned(
-            left: 24,
-            right: 24,
-            bottom: MediaQuery.paddingOf(context).bottom + 16,
-            child: CustomBottomNavBar(
-              currentIndex: currentIndex,
-              onSelect: (idx) {
-                HapticFeedback.selectionClick();
-                switch (idx) {
-                  case 0:
-                    context.go(HomeView.path);
-                  case 1:
-                    context.go(NodesView.path);
-                  case 2:
-                    context.go(SettingsView.path);
-                }
-              },
+  Widget _buildTopHeader({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required bool isConnected,
+    required ThemeMode currentTheme,
+    required Color surfaceColor,
+    required Color textColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(22, 10, 22, 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          _buildStatusButton(
+            context: context,
+            l10n: l10n,
+            isConnected: isConnected,
+            surfaceColor: surfaceColor,
+            textColor: textColor,
+          ),
+          _buildBrandBadge(
+            context: context,
+            surfaceColor: surfaceColor,
+            textColor: textColor,
+          ),
+          _buildThemeButton(
+            context: context,
+            l10n: l10n,
+            currentTheme: currentTheme,
+            surfaceColor: surfaceColor,
+            textColor: textColor,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatusButton({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required bool isConnected,
+    required Color surfaceColor,
+    required Color textColor,
+  }) {
+    return Semantics(
+      button: true,
+      label: l10n.open_vpn_status,
+      child: Tooltip(
+        message: l10n.open_vpn_status,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            context.go(
+              StatusScreen.path,
+              extra: StatusUtils(
+                isConnected ? l10n.succesful : l10n.idle,
+                isConnected ? Status.success : Status.idle,
+              ),
+            );
+          },
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: surfaceColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colours.subtleBorder(context)),
+                  boxShadow: Colours.softCardShadow(context),
+                ),
+                child: Icon(
+                  Icons.shield_outlined,
+                  size: 20,
+                  color: textColor.withValues(alpha: 0.8),
+                ),
+              ),
+              PositionedDirectional(
+                top: 1,
+                end: 1,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: isConnected ? Colours.orbEmerald : Colours.orbCoral,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: surfaceColor, width: 1.8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBrandBadge({
+    required BuildContext context,
+    required Color surfaceColor,
+    required Color textColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colours.subtleBorder(context)),
+        boxShadow: Colours.softCardShadow(context),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'VenderVPN',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: textColor,
+              letterSpacing: -0.2,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: Colours.pastelLilacBg,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: const Text(
+              'BETA',
+              style: TextStyle(
+                fontSize: 9,
+                fontWeight: FontWeight.w900,
+                color: Colours.pastelLilacFg,
+                letterSpacing: 0.6,
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildThemeButton({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required ThemeMode currentTheme,
+    required Color surfaceColor,
+    required Color textColor,
+  }) {
+    return Semantics(
+      button: true,
+      label: l10n.change_theme,
+      child: Tooltip(
+        message: l10n.change_theme,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            ref.read(currentThemeProvider.notifier).toggleTheme(currentTheme);
+          },
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: surfaceColor,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colours.subtleBorder(context)),
+              boxShadow: Colours.softCardShadow(context),
+            ),
+            child: Icon(
+              _getThemeIcon(currentTheme),
+              size: 20,
+              color: textColor.withValues(alpha: 0.8),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNavBar(BuildContext context, int currentIndex) {
+    return PositionedDirectional(
+      start: 24,
+      end: 24,
+      bottom: MediaQuery.paddingOf(context).bottom + 16,
+      child: CustomBottomNavBar(
+        currentIndex: currentIndex,
+        onSelect: (idx) {
+          HapticFeedback.selectionClick();
+          switch (idx) {
+            case 0:
+              context.go(HomeView.path);
+            case 1:
+              context.go(NodesView.path);
+            case 2:
+              context.go(SettingsView.path);
+          }
+        },
       ),
     );
   }

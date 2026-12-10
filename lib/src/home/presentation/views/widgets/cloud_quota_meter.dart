@@ -46,7 +46,7 @@ class CloudQuotaMeter extends ConsumerWidget {
     final hasBonus = profile.bonusQuotaBytes > 0;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: Colours.softChipBg(context),
         borderRadius: BorderRadius.circular(14),

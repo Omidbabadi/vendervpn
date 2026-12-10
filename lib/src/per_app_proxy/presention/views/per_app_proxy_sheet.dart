@@ -71,274 +71,29 @@ class _PerAppProxySheetState extends ConsumerState<PerAppProxySheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Drag Handle
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 10, bottom: 6),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colours.subtitleGrey.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
+            _buildDragHandle(),
+            _buildHeader(
+              context: context,
+              l10n: l10n,
+              state: state,
+              notifier: notifier,
+              isBypass: isBypass,
+              accentColor: accentColor,
+              textColor: textColor,
             ),
-
-            // Top Header
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 16, 12),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color:
-                          isBypass
-                              ? Colours.pastelAmberBg
-                              : Colours.pastelLilacBg,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(
-                      isBypass
-                          ? Icons.alt_route_rounded
-                          : Icons.apps_outage_rounded,
-                      size: 20,
-                      color: accentColor,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                l10n.per_app_proxy_title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: textColor,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color:
-                                    isBypass
-                                        ? Colours.pastelAmberBg
-                                        : Colours.pastelLilacBg,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '${state.selectedPackages.length} ${l10n.selected_apps_count}',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: accentColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          isBypass
-                              ? l10n.per_app_mode_bypass_desc
-                              : l10n.per_app_mode_proxy_desc,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: Colours.subtitleGrey,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (state.selectedPackages.isNotEmpty)
-                    TextButton(
-                      onPressed: () {
-                        HapticFeedback.lightImpact();
-                        notifier.clearSelectedApps();
-                      },
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colours.pastelRoseFg,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        minimumSize: const Size(0, 32),
-                      ),
-                      child: Text(
-                        l10n.clear_selection,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: textColor.withValues(alpha: 0.7),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Mode Switcher (Per-App Proxy vs Bypass Mode)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colours.softChipBg(context),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _ModeTabButton(
-                        label: l10n.per_app_mode_proxy,
-                        icon: Icons.shield_outlined,
-                        selected: state.mode == PerAppProxyMode.perApp,
-                        activeColor: Colours.orbViolet,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          notifier.setMode(PerAppProxyMode.perApp);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child: _ModeTabButton(
-                        label: l10n.per_app_mode_bypass,
-                        icon: Icons.alt_route_rounded,
-                        selected: state.mode == PerAppProxyMode.bypass,
-                        activeColor: Colours.pastelAmberFg,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          notifier.setMode(PerAppProxyMode.bypass);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            _buildModeSwitcher(
+              context: context,
+              l10n: l10n,
+              state: state,
+              notifier: notifier,
             ),
             const SizedBox(height: 12),
-
-            // Search Bar & System Apps Filter
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: notifier.setSearchQuery,
-                      style: TextStyle(color: textColor, fontSize: 13),
-                      decoration: InputDecoration(
-                        hintText: l10n.search_apps_hint,
-                        hintStyle: const TextStyle(
-                          color: Colours.subtitleGrey,
-                          fontSize: 12.5,
-                        ),
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          size: 18,
-                          color: Colours.subtitleGrey,
-                        ),
-                        suffixIcon:
-                            state.searchQuery.isNotEmpty
-                                ? IconButton(
-                                  icon: const Icon(
-                                    Icons.clear_rounded,
-                                    size: 16,
-                                  ),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    notifier.setSearchQuery('');
-                                  },
-                                )
-                                : null,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        filled: true,
-                        fillColor: Colours.softChipBg(context),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      notifier.setShowSystemApps(!state.showSystemApps);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color:
-                            state.showSystemApps
-                                ? Colours.orbViolet.withValues(alpha: 0.14)
-                                : Colours.softChipBg(context),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color:
-                              state.showSystemApps
-                                  ? Colours.orbViolet
-                                  : Colours.subtleBorder(context),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.android_rounded,
-                            size: 15,
-                            color:
-                                state.showSystemApps
-                                    ? Colours.orbViolet
-                                    : Colours.subtitleGrey,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            l10n.show_system_apps,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color:
-                                  state.showSystemApps
-                                      ? Colours.orbViolet
-                                      : Colours.subtitleGrey,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            _buildSearchAndFilterBar(
+              context: context,
+              l10n: l10n,
+              state: state,
+              notifier: notifier,
+              textColor: textColor,
             ),
             const SizedBox(height: 12),
             Divider(
@@ -346,88 +101,403 @@ class _PerAppProxySheetState extends ConsumerState<PerAppProxySheet> {
               thickness: 1,
               color: Colours.subtleBorder(context),
             ),
-
-            // Installed Apps List
             Expanded(
-              child:
-                  state.isLoadingApps
-                      ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircularProgressIndicator(color: accentColor),
-                            const SizedBox(height: 12),
-                            Text(
-                              l10n.loading_apps,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: Colours.subtitleGrey,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                      : apps.isEmpty
-                      ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                state.loadError ?? l10n.no_apps_found,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: Colours.subtitleGrey,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (state.loadError != null) ...[
-                                const SizedBox(height: 12),
-                                OutlinedButton.icon(
-                                  onPressed:
-                                      () => notifier.loadInstalledApps(
-                                        includeSystem: state.showSystemApps,
-                                        forceRefresh: true,
-                                      ),
-                                  icon: const Icon(
-                                    Icons.refresh_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(l10n.retry),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      )
-                      : ListView.builder(
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
-                        itemCount: apps.length,
-                        itemBuilder: (ctx, index) {
-                          final app = apps[index];
-                          final isSelected = state.selectedPackages.contains(
-                            app.packageName,
-                          );
-                          return _AppSelectionTile(
-                            app: app,
-                            isSelected: isSelected,
-                            isBypass: isBypass,
-                            textColor: textColor,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              notifier.toggleApp(app.packageName);
-                            },
-                          );
-                        },
-                      ),
+              child: _buildAppsList(
+                l10n: l10n,
+                state: state,
+                notifier: notifier,
+                apps: apps,
+                isBypass: isBypass,
+                accentColor: accentColor,
+                textColor: textColor,
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildDragHandle() {
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.only(top: 10, bottom: 6),
+        width: 40,
+        height: 4,
+        decoration: BoxDecoration(
+          color: Colours.subtitleGrey.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required PerAppProxyState state,
+    required PerAppProxyAdapter notifier,
+    required bool isBypass,
+    required Color accentColor,
+    required Color textColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 12, 12),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: isBypass ? Colours.pastelAmberBg : Colours.pastelLilacBg,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(
+              isBypass ? Icons.alt_route_rounded : Icons.apps_outage_rounded,
+              size: 20,
+              color: accentColor,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.per_app_proxy_title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: textColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color:
+                            isBypass
+                                ? Colours.pastelAmberBg
+                                : Colours.pastelLilacBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${state.selectedPackages.length} ${l10n.selected_apps_count}',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: accentColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  isBypass
+                      ? l10n.per_app_mode_bypass_desc
+                      : l10n.per_app_mode_proxy_desc,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Colours.subtitleGrey,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (state.selectedPackages.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                notifier.clearSelectedApps();
+              },
+              style: TextButton.styleFrom(
+                foregroundColor: Colours.pastelRoseFg,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(44, 44),
+              ),
+              child: Text(
+                l10n.clear_selection,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          IconButton(
+            tooltip: l10n.cancel,
+            onPressed: () => Navigator.of(context).pop(),
+            style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+            icon: Icon(
+              Icons.close_rounded,
+              size: 20,
+              color: textColor.withValues(alpha: 0.7),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeSwitcher({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required PerAppProxyState state,
+    required PerAppProxyAdapter notifier,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colours.softChipBg(context),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: _ModeTabButton(
+                label: l10n.per_app_mode_proxy,
+                icon: Icons.shield_outlined,
+                selected: state.mode == PerAppProxyMode.perApp,
+                activeColor: Colours.orbViolet,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  notifier.setMode(PerAppProxyMode.perApp);
+                },
+              ),
+            ),
+            Expanded(
+              child: _ModeTabButton(
+                label: l10n.per_app_mode_bypass,
+                icon: Icons.alt_route_rounded,
+                selected: state.mode == PerAppProxyMode.bypass,
+                activeColor: Colours.pastelAmberFg,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  notifier.setMode(PerAppProxyMode.bypass);
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchAndFilterBar({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required PerAppProxyState state,
+    required PerAppProxyAdapter notifier,
+    required Color textColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              onChanged: notifier.setSearchQuery,
+              style: TextStyle(color: textColor, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: l10n.search_apps_hint,
+                hintStyle: const TextStyle(
+                  color: Colours.subtitleGrey,
+                  fontSize: 12.5,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 18,
+                  color: Colours.subtitleGrey,
+                ),
+                suffixIcon:
+                    state.searchQuery.isNotEmpty
+                        ? IconButton(
+                          tooltip: l10n.clear_selection,
+                          icon: const Icon(Icons.clear_rounded, size: 16),
+                          onPressed: () {
+                            _searchController.clear();
+                            notifier.setSearchQuery('');
+                          },
+                        )
+                        : null,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                filled: true,
+                fillColor: Colours.softChipBg(context),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Semantics(
+            button: true,
+            selected: state.showSystemApps,
+            label: l10n.show_system_apps,
+            child: Tooltip(
+              message: l10n.show_system_apps,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  notifier.setShowSystemApps(!state.showSystemApps);
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          state.showSystemApps
+                              ? Colours.orbViolet.withValues(alpha: 0.14)
+                              : Colours.softChipBg(context),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color:
+                            state.showSystemApps
+                                ? Colours.orbViolet
+                                : Colours.subtleBorder(context),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.android_rounded,
+                          size: 15,
+                          color:
+                              state.showSystemApps
+                                  ? Colours.orbViolet
+                                  : Colours.subtitleGrey,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          l10n.show_system_apps,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color:
+                                state.showSystemApps
+                                    ? Colours.orbViolet
+                                    : Colours.subtitleGrey,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAppsList({
+    required AppLocalizations l10n,
+    required PerAppProxyState state,
+    required PerAppProxyAdapter notifier,
+    required List<InstalledApp> apps,
+    required bool isBypass,
+    required Color accentColor,
+    required Color textColor,
+  }) {
+    if (state.isLoadingApps) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: accentColor),
+            const SizedBox(height: 12),
+            Text(
+              l10n.loading_apps,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: Colours.subtitleGrey,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (apps.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                state.loadError ?? l10n.no_apps_found,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colours.subtitleGrey,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (state.loadError != null) ...[
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed:
+                      () => notifier.loadInstalledApps(
+                        includeSystem: state.showSystemApps,
+                        forceRefresh: true,
+                      ),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(l10n.retry),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      physics: const BouncingScrollPhysics(),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 28),
+      itemCount: apps.length,
+      itemBuilder: (ctx, index) {
+        final app = apps[index];
+        final isSelected = state.selectedPackages.contains(app.packageName);
+        return _AppSelectionTile(
+          app: app,
+          isSelected: isSelected,
+          isBypass: isBypass,
+          textColor: textColor,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            notifier.toggleApp(app.packageName);
+          },
+        );
+      },
     );
   }
 }
@@ -451,38 +521,47 @@ class _ModeTabButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final textColor = Colours.classicAdabtiveTextColor(context);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 9.5, horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected ? Colours.cardSurface(context) : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-          boxShadow: selected ? Colours.softCardShadow(context) : null,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 15,
-              color: selected ? activeColor : Colours.subtitleGrey,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            decoration: BoxDecoration(
+              color: selected ? Colours.cardSurface(context) : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: selected ? Colours.softCardShadow(context) : null,
             ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? textColor : Colours.subtitleGrey,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: selected ? activeColor : Colours.subtitleGrey,
                 ),
-              ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? textColor : Colours.subtitleGrey,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -533,8 +612,8 @@ class _AppSelectionTile extends StatelessWidget {
             children: [
               // App Icon
               Container(
-                width: 40,
-                height: 40,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
                   color: Colours.cardSurface(context),
                   borderRadius: BorderRadius.circular(11),

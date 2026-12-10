@@ -72,6 +72,17 @@ class CacheHelper {
   /// (`normal` or `aggressive`), saved as its enum name.
   static const _cdnConnectionMode = 'cdn_scanner_connection_mode';
 
+  static const _directIranEnabledKey = 'direct_iran_enabled';
+  static const _dnsPresetKey = 'dns_preset';
+  static const _tlsFragmentEnabledKey = 'tls_fragment_enabled';
+
+  static const validDnsPresets = <String>{
+    'auto',
+    'cloudflare',
+    'quad9',
+    'adguard',
+  };
+
   Map<String, dynamic>? get cloudQuotaSnapshot => _readMap(_cloudQuotaSnapshot);
 
   Future<void> cacheCloudQuotaSnapshot(Map<String, dynamic> snapshot) async {
@@ -342,5 +353,29 @@ class CacheHelper {
 
   Future<void> cacheCdnConnectionMode(String modeName) async {
     await _pref.setString(_cdnConnectionMode, modeName);
+  }
+
+  bool get directIranEnabled => _pref.getBool(_directIranEnabledKey) ?? false;
+
+  Future<void> setDirectIranEnabled(bool v) async {
+    await _pref.setBool(_directIranEnabledKey, v);
+  }
+
+  String get dnsPreset {
+    final raw = _pref.getString(_dnsPresetKey);
+    if (raw != null && validDnsPresets.contains(raw)) return raw;
+    return 'auto';
+  }
+
+  Future<void> setDnsPreset(String v) async {
+    final normalized = validDnsPresets.contains(v) ? v : 'auto';
+    await _pref.setString(_dnsPresetKey, normalized);
+  }
+
+  bool get tlsFragmentEnabled =>
+      _pref.getBool(_tlsFragmentEnabledKey) ?? false;
+
+  Future<void> setTlsFragmentEnabled(bool v) async {
+    await _pref.setBool(_tlsFragmentEnabledKey, v);
   }
 }

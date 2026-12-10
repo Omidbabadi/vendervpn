@@ -1,0 +1,202 @@
+import 'package:flutter/widgets.dart';
+
+/// Bilingual (English / Persian) strings for Settings, Routing, Diagnostics,
+/// and Backup/Restore UI.
+class SettingsStrings {
+  const SettingsStrings._({required this.isFa});
+
+  factory SettingsStrings.of(BuildContext context) {
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
+    return SettingsStrings._(isFa: isFa);
+  }
+
+  static const appVersionLabel = 'VenderVPN v1.0.0-beta.1';
+
+  final bool isFa;
+
+  // ─── Routing & Anti-Censorship ───
+  String get routingSectionTitle =>
+      isFa ? 'مسیریابی هوشمند و ضد فیلترینگ' : 'Smart Routing & Anti-Censorship';
+
+  String get routingSectionSubtitle =>
+      isFa
+          ? 'ترافیک داخلی، DNS امن و عبور از محدودیت TLS'
+          : 'Domestic bypass, encrypted DoH DNS & TLS fragmentation';
+
+  String get directIranTitle =>
+      isFa ? 'عبور مستقیم سایت‌های ایرانی' : 'Direct Iran Routing';
+
+  String get directIranSubtitle =>
+      isFa
+          ? 'بانک‌ها، دامنه‌های .ir و IPهای ایران بدون VPN باز می‌شوند'
+          : 'Bypass VPN for Iranian sites (.ir), banks & local IPs';
+
+  String get dnsPresetTitle =>
+      isFa ? 'سرور DNS امن (DoH)' : 'Custom DNS (DoH)';
+
+  String get dnsPresetSubtitle =>
+      isFa
+          ? 'مسیریابی امن درخواست‌های DNS برای سرعت و حریم خصوصی'
+          : 'Encrypted DNS resolver used inside the tunnel';
+
+  String get dnsAuto => isFa ? 'خودکار' : 'Auto';
+  String get dnsCloudflare => 'Cloudflare';
+  String get dnsQuad9 => 'Quad9';
+  String get dnsAdguard => 'AdGuard';
+
+  String dnsPresetDescription(String preset) {
+    switch (preset) {
+      case 'cloudflare':
+        return isFa
+            ? 'Cloudflare DoH (1.1.1.1) — سریع و کم‌تأخیر'
+            : 'Cloudflare DoH (1.1.1.1) — fast global resolver';
+      case 'quad9':
+        return isFa
+            ? 'Quad9 DoH (9.9.9.9) — محافظت در برابر دامنه‌های مخرب'
+            : 'Quad9 DoH (9.9.9.9) — malware & phishing protection';
+      case 'adguard':
+        return isFa
+            ? 'AdGuard DoH — مسدودسازی تبلیغات و ردیاب‌ها'
+            : 'AdGuard DoH — blocks ads & trackers at DNS level';
+      default:
+        return isFa
+            ? 'از تنظیمات DNS پیش‌فرض کانفیگ استفاده می‌شود'
+            : 'Uses the server config’s default DNS settings';
+    }
+  }
+
+  String get tlsFragmentTitle =>
+      isFa ? 'تکه‌تکه‌سازی TLS (Fragment)' : 'TLS Fragment';
+
+  String get tlsFragmentSubtitle =>
+      isFa
+          ? 'مقابله با اختلال DPI روی اتصالات TLS (WS / TCP / XHTTP)'
+          : 'Anti-censorship TLS ClientHello split for WS/TCP/XHTTP';
+
+  // ─── Tools Section ───
+  String get toolsSectionTitle =>
+      isFa ? 'ابزارها و عیب‌یابی' : 'Tools & Diagnostics';
+
+  String get diagnosticsTitle =>
+      isFa ? 'عیب‌یابی شبکه' : 'Network Diagnostics';
+
+  String get diagnosticsSubtitle =>
+      isFa
+          ? 'بررسی سریع DNS، سرور ابری، Cloudflare و تونل VPN'
+          : '1-tap check for DNS, backend, Cloudflare & VPN tunnel';
+
+  String get backupRestoreTitle =>
+      isFa ? 'پشتیبان‌گیری و بازیابی' : 'Backup & Restore';
+
+  String get backupRestoreSubtitle =>
+      isFa
+          ? 'ذخیره یا بازیابی سرورهای محلی، اشتراک‌ها و تنظیمات مسیریابی'
+          : 'Export or import local configs, subscriptions & routing';
+
+  // ─── Diagnostics Sheet ───
+  String get diagChecking => isFa ? 'در حال بررسی...' : 'Checking...';
+  String get diagRunAgain => isFa ? 'بررسی مجدد' : 'Run Again';
+  String get diagStatusOk => isFa ? 'سالم' : 'OK';
+  String get diagStatusFail => isFa ? 'خطا' : 'Failed';
+  String get diagStatusIdle => isFa ? 'متصل نیست' : 'Idle';
+
+  String get diagDnsTitle => isFa ? 'وضوح DNS' : 'DNS Resolution';
+  String get diagDnsHint =>
+      isFa
+          ? 'اینترنت را بررسی کنید یا DNS را روی Cloudflare یا Quad9 بگذارید.'
+          : 'Check internet connectivity or switch DNS to Cloudflare / Quad9.';
+
+  String get diagBackendTitle =>
+      isFa ? 'دسترسی به سرور Appwrite' : 'Appwrite Backend';
+  String get diagBackendNotConfigured =>
+      isFa ? 'آدرس سرور تنظیم نشده است' : 'Backend endpoint not configured';
+  String get diagBackendHint =>
+      isFa
+          ? 'سرور در دسترس نیست — TLS Fragment را فعال کنید یا از نود محلی استفاده کنید.'
+          : 'Backend unreachable — try enabling TLS Fragment or a local node.';
+
+  String get diagCloudflareTitle =>
+      isFa ? 'اتصال به لبه Cloudflare' : 'Cloudflare Edge (443)';
+  String get diagCloudflareHint =>
+      isFa
+          ? 'ممکن است اپراتور Cloudflare را محدود کرده باشد — TLS Fragment را روشن کنید.'
+          : 'ISP may be throttling Cloudflare — enable TLS Fragment.';
+
+  String get diagTunnelTitle => isFa ? 'وضعیت تونل VPN' : 'VPN Tunnel Status';
+  String get diagTunnelConnecting =>
+      isFa ? 'در حال برقراری اتصال...' : 'Connecting...';
+  String get diagTunnelDisconnected =>
+      isFa
+          ? 'تونل غیرفعال است — برای رمزنگاری ترافیک به یک سرور متصل شوید.'
+          : 'Disconnected — connect to a node to tunnel traffic.';
+  String get diagTunnelConnectedNoIp =>
+      isFa ? 'متصل — در حال دریافت IP خروجی' : 'Connected — resolving exit IP';
+
+  // ─── Backup & Restore Sheet ───
+  String get backupDescription =>
+      isFa
+          ? 'یک فایل JSON استاندارد (نسخه ۱) از کانفیگ‌های محلی، لینک‌های اشتراک و تنظیمات مسیریابی در کلیپ‌بورد کپی می‌شود و در هر دستگاهی قابل بازیابی است.'
+          : 'Copies a versioned JSON backup (v1) of your local configs, subscriptions, and routing preferences to the clipboard so you can restore them anytime.';
+
+  String get backupExportBtn =>
+      isFa ? 'کپی پشتیبان در کلیپ‌بورد' : 'Export Backup to Clipboard';
+
+  String get backupImportBtn =>
+      isFa ? 'بازیابی از کلیپ‌بورد' : 'Restore from Clipboard';
+
+  String backupSummaryCounts(int configs, int subs) =>
+      isFa
+          ? '$configs کانفیگ محلی • $subs اشتراک'
+          : '$configs local configs • $subs subscriptions';
+
+  String get backupCopiedTitle =>
+      isFa ? 'پشتیبان کپی شد' : 'Backup Copied';
+
+  String backupCopiedMsg(int configs, int subs) =>
+      isFa
+          ? '$configs کانفیگ، $subs اشتراک و تنظیمات مسیریابی در کلیپ‌بورد ذخیره شد.'
+          : 'Copied $configs configs, $subs subscriptions & routing settings.';
+
+  String get backupRestoredTitle =>
+      isFa ? 'بازیابی موفق' : 'Backup Restored';
+
+  String backupRestoredMsg(int configs, int subs, bool routingApplied) {
+    if (isFa) {
+      final routingText = routingApplied ? ' و تنظیمات مسیریابی' : '';
+      return '$configs کانفیگ، $subs اشتراک$routingText بازیابی شد.';
+    }
+    final routingText = routingApplied ? ' & routing preferences' : '';
+    return 'Restored $configs configs, $subs subscriptions$routingText.';
+  }
+
+  String get backupErrorTitle =>
+      isFa ? 'خطا در بازیابی' : 'Restore Failed';
+
+  String get backupClipboardEmpty =>
+      isFa
+          ? 'کلیپ‌بورد خالی است. ابتدا متن JSON پشتیبان را کپی کنید.'
+          : 'Clipboard is empty. Copy a VenderVPN JSON backup first.';
+
+  String get backupInvalidJson =>
+      isFa
+          ? 'متن کلیپ‌بورد یک JSON معتبر پشتیبان VenderVPN نیست.'
+          : 'Clipboard does not contain valid VenderVPN backup JSON.';
+
+  String get backupUnsupportedVersion =>
+      isFa
+          ? 'نسخه این فایل پشتیبان پشتیبانی نمی‌شود.'
+          : 'Unsupported backup schema version.';
+
+  String get backupNothingToRestore =>
+      isFa
+          ? 'هیچ کانفیگ، اشتراک یا تنظیماتی در این پشتیبان یافت نشد.'
+          : 'No valid configs, subscriptions, or settings found in backup.';
+
+  // ─── Privacy Policy ───
+  String get privacyPolicyTitle => isFa ? 'حریم خصوصی' : 'Privacy Policy';
+
+  String get privacyPolicyBody =>
+      isFa
+          ? 'وندر وی‌پی‌ان تاریخچه مرور، درخواست‌های DNS یا محتوای ترافیک شبکه شما را ذخیره نمی‌کند. برای مدیریت سهمیه روزانه سرورهای ابری فقط یک شناسه ناشناس و هش دستگاه ذخیره می‌شود و تبلیغات گوگل AdMob با رضایت کاربر (UMP) نمایش داده می‌شوند.'
+          : 'VenderVPN does not log your browsing history, DNS queries, or network traffic content. To enforce daily cloud data allowances, only an anonymous account ID and salted device hash are stored. Ads are served via Google AdMob with user consent (UMP).';
+}
