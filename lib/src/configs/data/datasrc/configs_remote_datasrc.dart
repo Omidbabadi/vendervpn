@@ -1,5 +1,4 @@
 import 'package:appwrite/appwrite.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/node_source.dart';
@@ -74,12 +73,12 @@ class ConfigsRemoteDatasrcImpl implements ConfigsRemoteDatasrc {
   Future<List<Config>?> _getConfigsFromCloudNode() async {
     final result = await _ensureCloudNodeProfile();
     final profile = result.fold((failure) {
-      debugPrint('[CloudNode] EnsureCloudNodeProfile failed: $failure');
+      appLog('[CloudNode] EnsureCloudNodeProfile failed: $failure');
       return null;
     }, (p) => p);
     if (profile == null) return null;
     if (profile.v2rayLinks.isEmpty) {
-      debugPrint('[CloudNode] Profile has no v2rayLinks (configVersion=${profile.configVersion})');
+      appLog('[CloudNode] Profile has no v2rayLinks (configVersion=${profile.configVersion})');
       return null;
     }
 
@@ -88,7 +87,7 @@ class ConfigsRemoteDatasrcImpl implements ConfigsRemoteDatasrc {
       importedFrom: NodeSource.cloudTag,
       createdAt: profile.fetchedAt?.toIso8601String(),
     );
-    debugPrint(
+    appLog(
       '[CloudNode] profile.v2rayLinks=${profile.v2rayLinks.length} '
       'parsedModels=${parsedModels.length}',
     );

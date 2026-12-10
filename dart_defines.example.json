@@ -1,6 +1,8 @@
 {
   "APPWRITE_ENDPOINT": "https://your-appwrite-host/v1",
   "APPWRITE_PROJECT_ID": "your-appwrite-project-id",
+  "APPWRITE_DATABASE_ID": "your-appwrite-database-id",
+  "APPWRITE_USERS_QUOTA_TABLE_ID": "users_quota",
   "ADMOB_ANDROID_BANNER_ID": "",
   "ADMOB_ANDROID_INTERSTITIAL_ID": "",
   "ADMOB_ANDROID_REWARDED_ID": "",

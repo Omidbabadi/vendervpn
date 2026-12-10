@@ -59,4 +59,7 @@ flutter_*.png
 # Local build-time config and secrets (see the *.example.* files)
 dart_defines.json
 android/secrets.properties
+android/key.properties
+*.jks
+*.keystore
 ios/Flutter/Secrets.xcconfig

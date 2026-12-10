@@ -47,7 +47,7 @@ CustomTransitionPage<void> _buildOrbMoodTransitionPage({
 
 final router = GoRouter(
   navigatorKey: rootNavigatorKey,
-  debugLogDiagnostics: true,
+  debugLogDiagnostics: kDebugMode,
   initialLocation: '/',
   routes: [
     GoRoute(
