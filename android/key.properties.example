@@ -1,0 +1,12 @@
+# Copy to android/key.properties (git-ignored) for local release signing.
+# Generate a Google Play upload keystore with:
+#   keytool -genkey -v -keystore ~/keys/vendervpn-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# CI builds can supply the same values via environment variables instead:
+#   ANDROID_KEYSTORE_PATH, ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+#
+# Relative storeFile paths resolve from the android/ directory.
+storeFile=/absolute/path/to/vendervpn-upload.jks
+storePassword=change-me-store-password
+keyAlias=upload
+keyPassword=change-me-key-password

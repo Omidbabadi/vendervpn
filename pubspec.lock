@@ -387,9 +387,11 @@ packages:
   flutter_v2ray_client:
     dependency: "direct main"
     description:
-      path: "../flutter_v2ray_client"
-      relative: true
-    source: path
+      path: "."
+      ref: "3b60163513fedbae1ea7da618dd91938829d0bc1"
+      resolved-ref: "3b60163513fedbae1ea7da618dd91938829d0bc1"
+      url: "https://github.com/Omidbabadi/flutter_v2ray_client.git"
+    source: git
     version: "3.5.0"
   flutter_web_auth_2:
     dependency: transitive

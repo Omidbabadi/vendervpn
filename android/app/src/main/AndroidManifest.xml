@@ -1,21 +1,20 @@
-
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="com.google.android.gms.permission.AD_ID"/>
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        tools:node="remove" />
 
     <application
-        android:label="vendervpn"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
-        android:name="${applicationName}">
+        android:name="${applicationName}"
+        android:allowBackup="false">
 
-        <!-- AdMob App ID -->
-        <!-- Fix AD_SERVICES_CONFIG conflict -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -36,19 +35,18 @@
             </intent-filter>
         </activity>
 
-
         <!-- Flutter Plugin Registrant -->
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-       
-         <meta-data
+
+        <!-- AdMob App ID (injected from build.gradle.kts; release fails fast if unset) -->
+        <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="${admobAppId}"/>
-         <meta-data
+        <meta-data
             android:name="com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT"
             android:value="true"/>
-
 
     </application>
 
@@ -56,6 +54,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
     </queries>
 </manifest>

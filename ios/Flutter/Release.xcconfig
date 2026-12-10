@@ -1,6 +1,7 @@
 #include "Generated.xcconfig"
 
-// Fallback: Google's sample AdMob app ID. The real one comes from the
-// git-ignored Secrets.xcconfig (see Secrets.example.xcconfig).
-ADMOB_IOS_APP_ID = ca-app-pub-3940256099942544~1458002511
+// Production builds must supply ADMOB_IOS_APP_ID via git-ignored
+// ios/Flutter/Secrets.xcconfig (see Secrets.example.xcconfig) or an
+// xcodebuild / CI build setting override. Google's sample App ID is
+// intentionally omitted here so release archives never ship silently with it.
 #include? "Secrets.xcconfig"
