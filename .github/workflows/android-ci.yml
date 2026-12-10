@@ -1,0 +1,241 @@
+name: Android & Backend CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-tests:
+    name: Appwrite Functions Sync & Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Check shared modules & run backend test suite
+        working-directory: functions
+        run: |
+          node sync-shared.mjs --check
+          npm ci --ignore-scripts 2>/dev/null || npm install
+          npm test
+
+  flutter-verify-and-build:
+    name: Flutter Analyze, Test & Android Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies & generate localizations
+        run: |
+          flutter pub get
+          flutter gen-l10n
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Unit & widget tests
+        run: flutter test
+
+      - name: Detect release signing & runtime secrets
+        id: release_secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+          APPWRITE_DATABASE_ID: ${{ secrets.APPWRITE_DATABASE_ID }}
+          APPWRITE_USERS_QUOTA_TABLE_ID: ${{ secrets.APPWRITE_USERS_QUOTA_TABLE_ID }}
+          ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] \
+            && [ -n "$ANDROID_STORE_PASSWORD" ] \
+            && [ -n "$ANDROID_KEY_ALIAS" ] \
+            && [ -n "$ANDROID_KEY_PASSWORD" ] \
+            && [ -n "$APPWRITE_ENDPOINT" ] \
+            && [ -n "$APPWRITE_PROJECT_ID" ] \
+            && [ -n "$APPWRITE_DATABASE_ID" ] \
+            && [ -n "$APPWRITE_USERS_QUOTA_TABLE_ID" ] \
+            && [ -n "$ADMOB_ANDROID_APP_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Release secrets not fully configured; falling back to debug APK smoke build."
+          fi
+
+      - name: Prepare keystore & dart_defines.json (Release)
+        if: steps.release_secrets.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+          APPWRITE_DATABASE_ID: ${{ secrets.APPWRITE_DATABASE_ID }}
+          APPWRITE_USERS_QUOTA_TABLE_ID: ${{ secrets.APPWRITE_USERS_QUOTA_TABLE_ID }}
+          ADMOB_ANDROID_BANNER_ID: ${{ secrets.ADMOB_ANDROID_BANNER_ID }}
+          ADMOB_ANDROID_INTERSTITIAL_ID: ${{ secrets.ADMOB_ANDROID_INTERSTITIAL_ID }}
+          ADMOB_ANDROID_REWARDED_ID: ${{ secrets.ADMOB_ANDROID_REWARDED_ID }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          python3 - <<'PY'
+          import json, os
+          keys = [
+              "APPWRITE_ENDPOINT",
+              "APPWRITE_PROJECT_ID",
+              "APPWRITE_DATABASE_ID",
+              "APPWRITE_USERS_QUOTA_TABLE_ID",
+              "ADMOB_ANDROID_BANNER_ID",
+              "ADMOB_ANDROID_INTERSTITIAL_ID",
+              "ADMOB_ANDROID_REWARDED_ID",
+          ]
+          data = {k: os.environ.get(k, "") for k in keys}
+          with open("dart_defines.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          PY
+
+      - name: Build signed Release AAB
+        if: steps.release_secrets.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload-keystore.jks
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID }}
+        run: |
+          flutter build appbundle \
+            --release \
+            --obfuscate \
+            --split-debug-info=build/symbols \
+            --dart-define-from-file=dart_defines.json
+
+      - name: Verify Release merged manifest & 16 KB ELF alignment
+        if: steps.release_secrets.outputs.ready == 'true'
+        run: |
+          python3 - <<'PY'
+          import glob, struct, sys, zipfile
+
+          manifests = glob.glob("build/app/intermediates/merged_manifests/release/**/AndroidManifest.xml", recursive=True) \
+              + glob.glob("android/app/build/intermediates/merged_manifests/release/**/AndroidManifest.xml", recursive=True)
+          if not manifests:
+              sys.exit("ERROR: Release merged AndroidManifest.xml not found")
+
+          forbidden = [
+              "android.permission.QUERY_ALL_PACKAGES",
+              "android.permission.READ_PHONE_STATE",
+              "ca-app-pub-3940256099942544~3347511713",
+          ]
+          for path in manifests:
+              text = open(path, encoding="utf-8").read()
+              for item in forbidden:
+                  if item in text:
+                      sys.exit(f"ERROR: Forbidden entry '{item}' found in merged manifest {path}")
+          print(f"OK: Merged release manifest verified ({len(manifests)} file(s))")
+
+          aab_path = "build/app/outputs/bundle/release/app-release.aab"
+          checked = 0
+          failures = []
+          with zipfile.ZipFile(aab_path, "r") as zf:
+              for name in zf.namelist():
+                  if not (name.endswith(".so") and ("/arm64-v8a/" in name or "/x86_64/" in name)):
+                      continue
+                  data = zf.read(name)
+                  if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2:
+                      failures.append(f"{name}: not a valid 64-bit ELF")
+                      continue
+                  e_phoff = struct.unpack_from("<Q", data, 32)[0]
+                  e_phentsize = struct.unpack_from("<H", data, 54)[0]
+                  e_phnum = struct.unpack_from("<H", data, 56)[0]
+                  checked += 1
+                  for i in range(e_phnum):
+                      off = e_phoff + i * e_phentsize
+                      p_type = struct.unpack_from("<I", data, off)[0]
+                      p_align = struct.unpack_from("<Q", data, off + 48)[0]
+                      if p_type == 1 and p_align < 0x4000:
+                          failures.append(f"{name}: PT_LOAD[{i}] p_align={hex(p_align)} < 0x4000")
+          if checked == 0:
+              sys.exit("ERROR: No 64-bit .so libraries found inside AAB")
+          if failures:
+              sys.exit("ERROR: 16 KB ELF alignment check failed:\n" + "\n".join(failures))
+          print(f"OK: Verified 16 KB ELF PT_LOAD alignment (>= 0x4000) across {checked} 64-bit .so libraries")
+          PY
+
+      - name: Upload Release AAB artifact
+        if: steps.release_secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendervpn-release-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Release debug symbols & R8 mapping
+        if: steps.release_secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vendervpn-release-symbols
+          path: |
+            build/symbols/
+            build/app/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Smoke build Debug APK (when release secrets are absent)
+        if: steps.release_secrets.outputs.ready != 'true'
+        run: |
+          flutter build apk --debug \
+            --dart-define=APPWRITE_ENDPOINT=https://ci.example/v1 \
+            --dart-define=APPWRITE_PROJECT_ID=ci \
+            --dart-define=APPWRITE_DATABASE_ID=ci \
+            --dart-define=APPWRITE_USERS_QUOTA_TABLE_ID=users_quota
+
+      - name: Verify Debug merged manifest permissions (smoke)
+        if: steps.release_secrets.outputs.ready != 'true'
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          manifests = glob.glob("build/app/intermediates/merged_manifests/debug/**/AndroidManifest.xml", recursive=True) \
+              + glob.glob("android/app/build/intermediates/merged_manifests/debug/**/AndroidManifest.xml", recursive=True)
+          if not manifests:
+              sys.exit("ERROR: Debug merged AndroidManifest.xml not found")
+          for path in manifests:
+              text = open(path, encoding="utf-8").read()
+              for perm in ("android.permission.QUERY_ALL_PACKAGES", "android.permission.READ_PHONE_STATE"):
+                  if perm in text:
+                      sys.exit(f"ERROR: Forbidden permission '{perm}' found in merged manifest {path}")
+          print(f"OK: Merged debug manifest verified ({len(manifests)} file(s))")
+          PY
+
+      - name: Cleanup sensitive temporary files
+        if: always()
+        run: rm -f dart_defines.json "$RUNNER_TEMP/upload-keystore.jks"

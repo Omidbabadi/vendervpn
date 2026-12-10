@@ -4,9 +4,11 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - main
       - master
-      - personal-no-ads
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-ios-ipa:
@@ -16,6 +18,30 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate required runtime & AdMob secrets
+        env:
+          APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+          APPWRITE_DATABASE_ID: ${{ secrets.APPWRITE_DATABASE_ID }}
+          APPWRITE_USERS_QUOTA_TABLE_ID: ${{ secrets.APPWRITE_USERS_QUOTA_TABLE_ID }}
+          ADMOB_IOS_APP_ID: ${{ secrets.ADMOB_IOS_APP_ID }}
+        run: |
+          missing=()
+          for var in APPWRITE_ENDPOINT APPWRITE_PROJECT_ID APPWRITE_DATABASE_ID APPWRITE_USERS_QUOTA_TABLE_ID ADMOB_IOS_APP_ID; do
+            if [ -z "${!var}" ]; then
+              missing+=("$var")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required GitHub Secrets for iOS release build: ${missing[*]}"
+            echo "Configure these repository secrets so the IPA does not crash on launch in AppConfig.ensureConfigured() or AdMob SDK initialization."
+            exit 1
+          fi
+          if [ "$ADMOB_IOS_APP_ID" = "ca-app-pub-3940256099942544~1458002511" ]; then
+            echo "::error::ADMOB_IOS_APP_ID must be a production AdMob iOS App ID, not Google's sample ID."
+            exit 1
+          fi
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -28,12 +54,44 @@ jobs:
           flutter pub get
           flutter gen-l10n
 
+      - name: Write iOS Secrets.xcconfig & dart_defines.json
+        env:
+          APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
+          APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
+          APPWRITE_DATABASE_ID: ${{ secrets.APPWRITE_DATABASE_ID }}
+          APPWRITE_USERS_QUOTA_TABLE_ID: ${{ secrets.APPWRITE_USERS_QUOTA_TABLE_ID }}
+          ADMOB_IOS_APP_ID: ${{ secrets.ADMOB_IOS_APP_ID }}
+          ADMOB_IOS_BANNER_ID: ${{ secrets.ADMOB_IOS_BANNER_ID }}
+          ADMOB_IOS_INTERSTITIAL_ID: ${{ secrets.ADMOB_IOS_INTERSTITIAL_ID }}
+          ADMOB_IOS_REWARDED_ID: ${{ secrets.ADMOB_IOS_REWARDED_ID }}
+        run: |
+          printf 'ADMOB_IOS_APP_ID = %s\n' "$ADMOB_IOS_APP_ID" > ios/Flutter/Secrets.xcconfig
+          python3 - <<'PY'
+          import json, os
+          keys = [
+              "APPWRITE_ENDPOINT",
+              "APPWRITE_PROJECT_ID",
+              "APPWRITE_DATABASE_ID",
+              "APPWRITE_USERS_QUOTA_TABLE_ID",
+              "ADMOB_IOS_BANNER_ID",
+              "ADMOB_IOS_INTERSTITIAL_ID",
+              "ADMOB_IOS_REWARDED_ID",
+          ]
+          data = {k: os.environ.get(k, "") for k in keys}
+          with open("dart_defines.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          PY
+
       - name: Install CocoaPods dependencies
         working-directory: ios
         run: pod install --repo-update
 
       - name: Build iOS Release (No Codesign)
-        run: flutter build ios --release --no-codesign
+        run: |
+          flutter build ios \
+            --release \
+            --no-codesign \
+            --dart-define-from-file=dart_defines.json
 
       - name: Package Runner.app into unsigned .ipa
         run: |
@@ -50,3 +108,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Cleanup sensitive temporary files
+        if: always()
+        run: rm -f dart_defines.json ios/Flutter/Secrets.xcconfig
