@@ -83,6 +83,10 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
       directIran: cache.directIranEnabled,
       dnsPreset: cache.dnsPreset,
       tlsFragment: cache.tlsFragmentEnabled,
+      tlsFragmentPreset: cache.tlsFragmentPreset,
+      customFragmentPackets: cache.tlsFragmentPackets,
+      customFragmentLength: cache.tlsFragmentLength,
+      customFragmentInterval: cache.tlsFragmentInterval,
     );
   }
 
@@ -140,7 +144,8 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
   @override
   Future<int> ping(String config) async {
     try {
-      final ping = await _v2ray.getServerDelay(config: config);
+      final patchedConfig = _applyRoutingPatches(config);
+      final ping = await _v2ray.getServerDelay(config: patchedConfig);
       if (ping == -1) {
         throw ConnectionException(
           message:
@@ -174,7 +179,8 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
   }) async {
     var markedConnected = false;
     try {
-      final ping = await _v2ray.getServerDelay(config: config);
+      final patchedConfig = _applyRoutingPatches(config);
+      final ping = await _v2ray.getServerDelay(config: patchedConfig);
 
       if (ping == -1) {
         throw ConnectionException(
@@ -188,8 +194,6 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
           (bypassSubnets != null && bypassSubnets.isNotEmpty)
               ? bypassSubnets
               : Constants.subnets;
-
-      final patchedConfig = _applyRoutingPatches(config);
 
       markedConnected = true;
       Cache.instance.setVpnDisconnected(false);

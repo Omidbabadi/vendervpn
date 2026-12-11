@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:vendervpn/core/common/app/cache_helper.dart';
+import 'package:vendervpn/src/connection/data/datasrc/v2ray_config_patcher.dart';
 
 enum BackupErrorCode {
   invalidJson,
@@ -18,11 +19,19 @@ class RoutingBackupData {
     required this.directIranEnabled,
     required this.dnsPreset,
     required this.tlsFragmentEnabled,
+    this.tlsFragmentPreset = V2rayConfigPatcher.fragmentPresetTcpSafe,
+    this.tlsFragmentPackets = V2rayConfigPatcher.defaultFragmentPackets,
+    this.tlsFragmentLength = V2rayConfigPatcher.defaultFragmentLength,
+    this.tlsFragmentInterval = V2rayConfigPatcher.defaultFragmentInterval,
   });
 
   final bool directIranEnabled;
   final String dnsPreset;
   final bool tlsFragmentEnabled;
+  final String tlsFragmentPreset;
+  final String tlsFragmentPackets;
+  final String tlsFragmentLength;
+  final String tlsFragmentInterval;
 }
 
 class ParsedBackup {
@@ -51,6 +60,10 @@ abstract final class BackupCodec {
         'directIranEnabled': cache.directIranEnabled,
         'dnsPreset': cache.dnsPreset,
         'tlsFragmentEnabled': cache.tlsFragmentEnabled,
+        'tlsFragmentPreset': cache.tlsFragmentPreset,
+        'tlsFragmentPackets': cache.tlsFragmentPackets,
+        'tlsFragmentLength': cache.tlsFragmentLength,
+        'tlsFragmentInterval': cache.tlsFragmentInterval,
       },
       'localConfigs': cache.localConfigs,
       'subscriptions': cache.subscriptions,
@@ -127,14 +140,35 @@ abstract final class BackupCodec {
       final rawDirectIran = rawRouting['directIranEnabled'];
       final rawDns = rawRouting['dnsPreset'];
       final rawFragment = rawRouting['tlsFragmentEnabled'];
+      final rawFragmentPreset = rawRouting['tlsFragmentPreset'];
+      final rawFragmentPackets = rawRouting['tlsFragmentPackets'];
+      final rawFragmentLength = rawRouting['tlsFragmentLength'];
+      final rawFragmentInterval = rawRouting['tlsFragmentInterval'];
       final dnsPreset =
           rawDns is String && CacheHelper.validDnsPresets.contains(rawDns)
               ? rawDns
               : 'auto';
+      final tlsFragmentPreset =
+          rawFragmentPreset is String &&
+                  CacheHelper.validTlsFragmentPresets.contains(
+                    rawFragmentPreset,
+                  )
+              ? rawFragmentPreset
+              : V2rayConfigPatcher.fragmentPresetTcpSafe;
       routing = RoutingBackupData(
         directIranEnabled: rawDirectIran is bool ? rawDirectIran : false,
         dnsPreset: dnsPreset,
         tlsFragmentEnabled: rawFragment is bool ? rawFragment : false,
+        tlsFragmentPreset: tlsFragmentPreset,
+        tlsFragmentPackets: V2rayConfigPatcher.sanitizeFragmentPackets(
+          rawFragmentPackets is String ? rawFragmentPackets : null,
+        ),
+        tlsFragmentLength: V2rayConfigPatcher.sanitizeFragmentLength(
+          rawFragmentLength is String ? rawFragmentLength : null,
+        ),
+        tlsFragmentInterval: V2rayConfigPatcher.sanitizeFragmentInterval(
+          rawFragmentInterval is String ? rawFragmentInterval : null,
+        ),
       );
     }
 
@@ -194,6 +228,10 @@ abstract final class BackupCodec {
       await cache.setDirectIranEnabled(routing.directIranEnabled);
       await cache.setDnsPreset(routing.dnsPreset);
       await cache.setTlsFragmentEnabled(routing.tlsFragmentEnabled);
+      await cache.setTlsFragmentPreset(routing.tlsFragmentPreset);
+      await cache.setTlsFragmentPackets(routing.tlsFragmentPackets);
+      await cache.setTlsFragmentLength(routing.tlsFragmentLength);
+      await cache.setTlsFragmentInterval(routing.tlsFragmentInterval);
     }
   }
 }

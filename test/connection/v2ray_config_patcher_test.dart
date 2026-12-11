@@ -243,9 +243,106 @@ void main() {
       expect(fragmentOutbound['protocol'], 'freedom');
       final settings = fragmentOutbound['settings'] as Map<String, dynamic>;
       final fragment = settings['fragment'] as Map<String, dynamic>;
-      expect(fragment['packets'], 'tlshello');
-      expect(fragment['length'], '100-200');
+      expect(fragment['packets'], '1-3');
+      expect(fragment['length'], '10-20');
       expect(fragment['interval'], '10-20');
+
+      final fragStream =
+          fragmentOutbound['streamSettings'] as Map<String, dynamic>;
+      final fragSockopt = fragStream['sockopt'] as Map<String, dynamic>;
+      expect(fragSockopt['tcpNoDelay'], isTrue);
+      expect(fragSockopt['domainStrategy'], 'UseIP');
+    });
+
+    test('supports tlshello_small, tlshello_medium, and validated custom presets', () {
+      final raw = sampleConfig(security: 'tls', network: 'ws');
+
+      final small =
+          json.decode(
+                V2rayConfigPatcher.patch(
+                  raw,
+                  tlsFragment: true,
+                  tlsFragmentPreset: V2rayConfigPatcher.fragmentPresetTlsSmall,
+                ),
+              )
+              as Map<String, dynamic>;
+      final smallFrag =
+          (((small['outbounds'] as List<dynamic>).firstWhere(
+                    (o) => o is Map && o['tag'] == 'fragment',
+                  )
+                  as Map<String, dynamic>)['settings']
+              as Map<String, dynamic>)['fragment']
+              as Map<String, dynamic>;
+      expect(smallFrag['packets'], 'tlshello');
+      expect(smallFrag['length'], '10-20');
+      expect(smallFrag['interval'], '10-20');
+
+      final medium =
+          json.decode(
+                V2rayConfigPatcher.patch(
+                  raw,
+                  tlsFragment: true,
+                  tlsFragmentPreset: V2rayConfigPatcher.fragmentPresetTlsMedium,
+                ),
+              )
+              as Map<String, dynamic>;
+      final mediumFrag =
+          (((medium['outbounds'] as List<dynamic>).firstWhere(
+                    (o) => o is Map && o['tag'] == 'fragment',
+                  )
+                  as Map<String, dynamic>)['settings']
+              as Map<String, dynamic>)['fragment']
+              as Map<String, dynamic>;
+      expect(mediumFrag['packets'], 'tlshello');
+      expect(mediumFrag['length'], '100-200');
+      expect(mediumFrag['interval'], '10-20');
+
+      final custom =
+          json.decode(
+                V2rayConfigPatcher.patch(
+                  raw,
+                  tlsFragment: true,
+                  tlsFragmentPreset: V2rayConfigPatcher.fragmentPresetCustom,
+                  customFragmentPackets: '1-5',
+                  customFragmentLength: '20-40',
+                  customFragmentInterval: '5-15',
+                ),
+              )
+              as Map<String, dynamic>;
+      final customFrag =
+          (((custom['outbounds'] as List<dynamic>).firstWhere(
+                    (o) => o is Map && o['tag'] == 'fragment',
+                  )
+                  as Map<String, dynamic>)['settings']
+              as Map<String, dynamic>)['fragment']
+              as Map<String, dynamic>;
+      expect(customFrag['packets'], '1-5');
+      expect(customFrag['length'], '20-40');
+      expect(customFrag['interval'], '5-15');
+
+      // Malformed custom values fall back safely to valid defaults.
+      final invalid =
+          json.decode(
+                V2rayConfigPatcher.patch(
+                  raw,
+                  tlsFragment: true,
+                  tlsFragmentPreset: V2rayConfigPatcher.fragmentPresetCustom,
+                  customFragmentPackets: '50-10',
+                  customFragmentLength: '0',
+                  customFragmentInterval: 'abc',
+                ),
+              )
+              as Map<String, dynamic>;
+      final invalidFrag =
+          (((invalid['outbounds'] as List<dynamic>).firstWhere(
+                    (o) => o is Map && o['tag'] == 'fragment',
+                  )
+                  as Map<String, dynamic>)['settings']
+              as Map<String, dynamic>)['fragment']
+              as Map<String, dynamic>;
+      expect(invalidFrag['packets'], '1-3');
+      expect(invalidFrag['length'], '10-20');
+      expect(invalidFrag['interval'], '10-20');
     });
 
     test('supports tcp, httpupgrade, and xhttp with TLS', () {

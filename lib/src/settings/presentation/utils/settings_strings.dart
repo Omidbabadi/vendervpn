@@ -70,8 +70,52 @@ class SettingsStrings {
 
   String get tlsFragmentSubtitle =>
       isFa
-          ? 'مقابله با اختلال DPI روی اتصالات TLS (WS / TCP / XHTTP)'
-          : 'Anti-censorship TLS ClientHello split for WS/TCP/XHTTP';
+          ? 'مقابله با اختلال DPI روی اتصالات TLS (در صورت اتصال عادی خاموش بماند)'
+          : 'Anti-censorship split for TLS (keep off if already connecting)';
+
+  String get tlsFragmentPresetTcpSafe => 'TCP 1-3';
+  String get tlsFragmentPresetTlsSmall => 'TLS 10-20';
+  String get tlsFragmentPresetTlsMedium => 'TLS 100-200';
+  String get tlsFragmentPresetCustom => isFa ? 'سفارشی' : 'Custom';
+
+  String tlsFragmentPresetDescription(
+    String preset, {
+    required String packets,
+    required String length,
+    required String interval,
+  }) {
+    switch (preset) {
+      case 'tlshello_small':
+        return isFa
+            ? 'شکستن رکورد TLS (tlshello · 10-20B · 10-20ms) — برای DPI شدید'
+            : 'Small TLS Hello split (tlshello · 10-20B · 10-20ms) — strict DPI';
+      case 'tlshello_medium':
+        return isFa
+            ? 'شکستن متوسط TLS (tlshello · 100-200B · 10-20ms)'
+            : 'Medium TLS Hello split (tlshello · 100-200B · 10-20ms)';
+      case 'custom':
+        return isFa
+            ? 'تنظیم دستی: packets=$packets · length=$length · interval=$interval'
+            : 'Custom: packets=$packets · length=$length · interval=$interval';
+      default:
+        return isFa
+            ? 'شکستن لایه TCP (1-3 · 10-20B · 10-20ms) — سازگار با Cloudflare'
+            : 'TCP-layer split (1-3 · 10-20B · 10-20ms) — Cloudflare safe';
+    }
+  }
+
+  String get tlsFragmentEditCustom =>
+      isFa ? 'ویرایش مقادیر سفارشی' : 'Edit Custom Values';
+  String get tlsFragmentDialogTitle =>
+      isFa ? 'تنظیم دستی Fragment' : 'Custom Fragment Settings';
+  String get tlsFragmentPacketsLabel =>
+      isFa ? 'پکت‌ها (مثلاً 1-3 یا tlshello)' : 'Packets (e.g. 1-3 or tlshello)';
+  String get tlsFragmentLengthLabel =>
+      isFa ? 'طول بایت (مثلاً 10-20)' : 'Length bytes (e.g. 10-20)';
+  String get tlsFragmentIntervalLabel =>
+      isFa ? 'فاصله میلی‌ثانیه (مثلاً 10-20)' : 'Interval ms (e.g. 10-20)';
+  String get actionSave => isFa ? 'ذخیره' : 'Save';
+  String get actionCancel => isFa ? 'انصراف' : 'Cancel';
 
   // ─── Tools Section ───
   String get toolsSectionTitle =>

@@ -140,6 +140,158 @@ class _SmartRoutingCard extends ConsumerWidget {
               notifier.setTlsFragmentEnabled(v);
             },
           ),
+          if (routing.tlsFragmentEnabled) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colours.softChipBg(context),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SettingsOptionPill(
+                          label: s.tlsFragmentPresetTcpSafe,
+                          icon: Icons.shield_outlined,
+                          selected:
+                              routing.tlsFragmentPreset ==
+                              V2rayConfigPatcher.fragmentPresetTcpSafe,
+                          activeColor: Colours.orbViolet,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            notifier.setTlsFragmentPreset(
+                              V2rayConfigPatcher.fragmentPresetTcpSafe,
+                            );
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: SettingsOptionPill(
+                          label: s.tlsFragmentPresetTlsSmall,
+                          icon: Icons.bolt_rounded,
+                          selected:
+                              routing.tlsFragmentPreset ==
+                              V2rayConfigPatcher.fragmentPresetTlsSmall,
+                          activeColor: Colours.orbCyan,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            notifier.setTlsFragmentPreset(
+                              V2rayConfigPatcher.fragmentPresetTlsSmall,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SettingsOptionPill(
+                          label: s.tlsFragmentPresetTlsMedium,
+                          icon: Icons.layers_outlined,
+                          selected:
+                              routing.tlsFragmentPreset ==
+                              V2rayConfigPatcher.fragmentPresetTlsMedium,
+                          activeColor: Colours.orbAzure,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            notifier.setTlsFragmentPreset(
+                              V2rayConfigPatcher.fragmentPresetTlsMedium,
+                            );
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: SettingsOptionPill(
+                          label: s.tlsFragmentPresetCustom,
+                          icon: Icons.tune_rounded,
+                          selected:
+                              routing.tlsFragmentPreset ==
+                              V2rayConfigPatcher.fragmentPresetCustom,
+                          activeColor: Colours.orbEmerald,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            notifier.setTlsFragmentPreset(
+                              V2rayConfigPatcher.fragmentPresetCustom,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: Colours.softChipBg(context).withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: Colours.subtleBorder(context)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.tlsFragmentPresetDescription(
+                        routing.tlsFragmentPreset,
+                        packets: routing.tlsFragmentPackets,
+                        length: routing.tlsFragmentLength,
+                        interval: routing.tlsFragmentInterval,
+                      ),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: textColor.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ),
+                  if (routing.tlsFragmentPreset ==
+                      V2rayConfigPatcher.fragmentPresetCustom) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _showCustomFragmentDialog(context, s, routing, notifier);
+                      },
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 36,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colours.orbEmerald.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colours.orbEmerald.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          s.tlsFragmentEditCustom,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colours.orbEmerald,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
 
           // Custom DoH DNS selector
@@ -291,6 +443,125 @@ class _SmartRoutingCard extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+  Future<void> _showCustomFragmentDialog(
+    BuildContext context,
+    SettingsStrings s,
+    VpnRoutingSettingsState routing,
+    VpnRoutingSettingsNotifier notifier,
+  ) async {
+    final result = await showDialog<
+      ({String packets, String length, String interval})
+    >(
+      context: context,
+      builder:
+          (_) => _CustomFragmentDialog(
+            strings: s,
+            initialPackets: routing.tlsFragmentPackets,
+            initialLength: routing.tlsFragmentLength,
+            initialInterval: routing.tlsFragmentInterval,
+          ),
+    );
+    if (result != null) {
+      await notifier.setCustomTlsFragment(
+        packets: result.packets,
+        length: result.length,
+        interval: result.interval,
+      );
+    }
+  }
+}
+
+class _CustomFragmentDialog extends StatefulWidget {
+  const _CustomFragmentDialog({
+    required this.strings,
+    required this.initialPackets,
+    required this.initialLength,
+    required this.initialInterval,
+  });
+
+  final SettingsStrings strings;
+  final String initialPackets;
+  final String initialLength;
+  final String initialInterval;
+
+  @override
+  State<_CustomFragmentDialog> createState() => _CustomFragmentDialogState();
+}
+
+class _CustomFragmentDialogState extends State<_CustomFragmentDialog> {
+  late final TextEditingController _packetsCtrl;
+  late final TextEditingController _lengthCtrl;
+  late final TextEditingController _intervalCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _packetsCtrl = TextEditingController(text: widget.initialPackets);
+    _lengthCtrl = TextEditingController(text: widget.initialLength);
+    _intervalCtrl = TextEditingController(text: widget.initialInterval);
+  }
+
+  @override
+  void dispose() {
+    _packetsCtrl.dispose();
+    _lengthCtrl.dispose();
+    _intervalCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.strings;
+    return AlertDialog(
+      title: Text(s.tlsFragmentDialogTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _packetsCtrl,
+              decoration: InputDecoration(
+                labelText: s.tlsFragmentPacketsLabel,
+                hintText: '1-3',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _lengthCtrl,
+              decoration: InputDecoration(
+                labelText: s.tlsFragmentLengthLabel,
+                hintText: '10-20',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _intervalCtrl,
+              decoration: InputDecoration(
+                labelText: s.tlsFragmentIntervalLabel,
+                hintText: '10-20',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.actionCancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.of(context).pop((
+              packets: _packetsCtrl.text,
+              length: _lengthCtrl.text,
+              interval: _intervalCtrl.text,
+            ));
+          },
+          child: Text(s.actionSave),
+        ),
+      ],
     );
   }
 }

@@ -75,12 +75,23 @@ class CacheHelper {
   static const _directIranEnabledKey = 'direct_iran_enabled';
   static const _dnsPresetKey = 'dns_preset';
   static const _tlsFragmentEnabledKey = 'tls_fragment_enabled';
+  static const _tlsFragmentPresetKey = 'tls_fragment_preset';
+  static const _tlsFragmentPacketsKey = 'tls_fragment_packets';
+  static const _tlsFragmentLengthKey = 'tls_fragment_length';
+  static const _tlsFragmentIntervalKey = 'tls_fragment_interval';
 
   static const validDnsPresets = <String>{
     'auto',
     'cloudflare',
     'quad9',
     'adguard',
+  };
+
+  static const validTlsFragmentPresets = <String>{
+    'tcp_1_3',
+    'tlshello_small',
+    'tlshello_medium',
+    'custom',
   };
 
   Map<String, dynamic>? get cloudQuotaSnapshot => _readMap(_cloudQuotaSnapshot);
@@ -377,5 +388,37 @@ class CacheHelper {
 
   Future<void> setTlsFragmentEnabled(bool v) async {
     await _pref.setBool(_tlsFragmentEnabledKey, v);
+  }
+
+  String get tlsFragmentPreset {
+    final raw = _pref.getString(_tlsFragmentPresetKey);
+    if (raw != null && validTlsFragmentPresets.contains(raw)) return raw;
+    return 'tcp_1_3';
+  }
+
+  Future<void> setTlsFragmentPreset(String v) async {
+    final normalized = validTlsFragmentPresets.contains(v) ? v : 'tcp_1_3';
+    await _pref.setString(_tlsFragmentPresetKey, normalized);
+  }
+
+  String get tlsFragmentPackets =>
+      _pref.getString(_tlsFragmentPacketsKey) ?? '1-3';
+
+  Future<void> setTlsFragmentPackets(String v) async {
+    await _pref.setString(_tlsFragmentPacketsKey, v);
+  }
+
+  String get tlsFragmentLength =>
+      _pref.getString(_tlsFragmentLengthKey) ?? '10-20';
+
+  Future<void> setTlsFragmentLength(String v) async {
+    await _pref.setString(_tlsFragmentLengthKey, v);
+  }
+
+  String get tlsFragmentInterval =>
+      _pref.getString(_tlsFragmentIntervalKey) ?? '10-20';
+
+  Future<void> setTlsFragmentInterval(String v) async {
+    await _pref.setString(_tlsFragmentIntervalKey, v);
   }
 }

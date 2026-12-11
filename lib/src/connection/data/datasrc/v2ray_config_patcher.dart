@@ -9,6 +9,99 @@ abstract final class V2rayConfigPatcher {
   static const dnsPresetQuad9 = 'quad9';
   static const dnsPresetAdguard = 'adguard';
 
+  /// Fragment presets.
+  /// - [fragmentPresetTcpSafe] (`1-3`, `10-20`, `10-20`): pure TCP-layer split;
+  ///   never rewrites TLS record headers so Cloudflare Edge & strict middleboxes
+  ///   do not reply with TCP RST.
+  /// - [fragmentPresetTlsSmall] (`tlshello`, `10-20`, `10-20`): small TLS
+  ///   ClientHello split for aggressive SNI DPI.
+  /// - [fragmentPresetTlsMedium] (`tlshello`, `100-200`, `10-20`): legacy
+  ///   medium TLS ClientHello split.
+  /// - [fragmentPresetCustom]: user-provided `packets`, `length`, `interval`.
+  static const fragmentPresetTcpSafe = 'tcp_1_3';
+  static const fragmentPresetTlsSmall = 'tlshello_small';
+  static const fragmentPresetTlsMedium = 'tlshello_medium';
+  static const fragmentPresetCustom = 'custom';
+
+  static const defaultFragmentPackets = '1-3';
+  static const defaultFragmentLength = '10-20';
+  static const defaultFragmentInterval = '10-20';
+
+  static const Map<String, ({String packets, String length, String interval})>
+  fragmentPresets = {
+    fragmentPresetTcpSafe: (
+      packets: '1-3',
+      length: '10-20',
+      interval: '10-20',
+    ),
+    fragmentPresetTlsSmall: (
+      packets: 'tlshello',
+      length: '10-20',
+      interval: '10-20',
+    ),
+    fragmentPresetTlsMedium: (
+      packets: 'tlshello',
+      length: '100-200',
+      interval: '10-20',
+    ),
+  };
+
+  static final RegExp _rangePattern = RegExp(r'^\d+(-\d+)?$');
+
+  /// Validates and normalizes a fragment `packets` value (`tlshello` or `N` / `N-M`).
+  static String sanitizeFragmentPackets(String? raw) {
+    final trimmed = (raw ?? '').trim().toLowerCase();
+    if (trimmed == 'tlshello') return 'tlshello';
+    if (_isValidRange(trimmed, minValue: 1, maxValue: 65535)) return trimmed;
+    return defaultFragmentPackets;
+  }
+
+  /// Validates and normalizes a fragment `length` value (`N` or `N-M`, bytes >= 1).
+  static String sanitizeFragmentLength(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (_isValidRange(trimmed, minValue: 1, maxValue: 65535)) return trimmed;
+    return defaultFragmentLength;
+  }
+
+  /// Validates and normalizes a fragment `interval` value (`N` or `N-M`, ms >= 0).
+  static String sanitizeFragmentInterval(String? raw) {
+    final trimmed = (raw ?? '').trim();
+    if (_isValidRange(trimmed, minValue: 0, maxValue: 10000)) return trimmed;
+    return defaultFragmentInterval;
+  }
+
+  static bool _isValidRange(
+    String value, {
+    required int minValue,
+    required int maxValue,
+  }) {
+    if (!_rangePattern.hasMatch(value)) return false;
+    final parts = value.split('-');
+    final start = int.tryParse(parts[0]);
+    if (start == null || start < minValue || start > maxValue) return false;
+    if (parts.length == 1) return true;
+    final end = int.tryParse(parts[1]);
+    if (end == null || end < start || end > maxValue) return false;
+    return true;
+  }
+
+  static ({String packets, String length, String interval})
+  resolveFragmentProfile({
+    String preset = fragmentPresetTcpSafe,
+    String? customPackets,
+    String? customLength,
+    String? customInterval,
+  }) {
+    if (preset == fragmentPresetCustom) {
+      return (
+        packets: sanitizeFragmentPackets(customPackets),
+        length: sanitizeFragmentLength(customLength),
+        interval: sanitizeFragmentInterval(customInterval),
+      );
+    }
+    return fragmentPresets[preset] ?? fragmentPresets[fragmentPresetTcpSafe]!;
+  }
+
   static const Map<String, List<String>> dnsPresetServers = {
     dnsPresetCloudflare: [
       'https://1.1.1.1/dns-query',
@@ -42,6 +135,10 @@ abstract final class V2rayConfigPatcher {
     bool directIran = false,
     String dnsPreset = dnsPresetAuto,
     bool tlsFragment = false,
+    String tlsFragmentPreset = fragmentPresetTcpSafe,
+    String? customFragmentPackets,
+    String? customFragmentLength,
+    String? customFragmentInterval,
   }) {
     final dnsServers =
         dnsPreset != dnsPresetAuto ? dnsPresetServers[dnsPreset] : null;
@@ -68,7 +165,13 @@ abstract final class V2rayConfigPatcher {
       _applyDnsPreset(config, dnsServers);
     }
     if (tlsFragment) {
-      _applyTlsFragment(config);
+      final profile = resolveFragmentProfile(
+        preset: tlsFragmentPreset,
+        customPackets: customFragmentPackets,
+        customLength: customFragmentLength,
+        customInterval: customFragmentInterval,
+      );
+      _applyTlsFragment(config, profile);
     }
 
     return json.encode(config);
@@ -140,7 +243,10 @@ abstract final class V2rayConfigPatcher {
     dns['servers'] = List<String>.from(servers);
   }
 
-  static void _applyTlsFragment(Map<String, dynamic> config) {
+  static void _applyTlsFragment(
+    Map<String, dynamic> config,
+    ({String packets, String length, String interval}) profile,
+  ) {
     final rawOutbounds = config['outbounds'];
     if (rawOutbounds is! List || rawOutbounds.isEmpty) return;
 
@@ -166,9 +272,15 @@ abstract final class V2rayConfigPatcher {
         'protocol': 'freedom',
         'settings': <String, dynamic>{
           'fragment': <String, dynamic>{
-            'packets': 'tlshello',
-            'length': '100-200',
-            'interval': '10-20',
+            'packets': profile.packets,
+            'length': profile.length,
+            'interval': profile.interval,
+          },
+        },
+        'streamSettings': <String, dynamic>{
+          'sockopt': <String, dynamic>{
+            'tcpNoDelay': true,
+            'domainStrategy': 'UseIP',
           },
         },
       });
