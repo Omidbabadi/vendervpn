@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       build_test_apk:
-        description: 'Build installable arm64-v8a Test Release APK (debug-signed, sample AdMob)'
+        description: 'Build installable arm64-v8a Test Release APK (persistent keystore if configured)'
         type: boolean
         default: false
       appwrite_endpoint:
@@ -101,10 +101,16 @@ jobs:
           APPWRITE_USERS_QUOTA_TABLE_ID: ${{ secrets.APPWRITE_USERS_QUOTA_TABLE_ID }}
           ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID }}
         run: |
+          SIGNING_READY=false
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] \
             && [ -n "$ANDROID_STORE_PASSWORD" ] \
             && [ -n "$ANDROID_KEY_ALIAS" ] \
-            && [ -n "$ANDROID_KEY_PASSWORD" ] \
+            && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            SIGNING_READY=true
+          fi
+          echo "signing_ready=$SIGNING_READY" >> "$GITHUB_OUTPUT"
+
+          if [ "$SIGNING_READY" = "true" ] \
             && [ -n "$APPWRITE_ENDPOINT" ] \
             && [ -n "$APPWRITE_PROJECT_ID" ] \
             && [ -n "$APPWRITE_DATABASE_ID" ] \
@@ -113,13 +119,20 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Release secrets not fully configured; falling back to debug APK smoke build."
+            echo "Release secrets not fully configured (signing_ready=$SIGNING_READY); falling back to smoke/test build."
           fi
 
-      - name: Prepare keystore & dart_defines.json (Release)
-        if: steps.release_secrets.outputs.ready == 'true'
+      - name: Decode persistent Android keystore
+        if: steps.release_secrets.outputs.signing_ready == 'true' && (steps.release_secrets.outputs.ready == 'true' || (github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true))
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          test -s "$RUNNER_TEMP/upload-keystore.jks"
+
+      - name: Prepare dart_defines.json (Release)
+        if: steps.release_secrets.outputs.ready == 'true'
+        env:
           APPWRITE_ENDPOINT: ${{ secrets.APPWRITE_ENDPOINT }}
           APPWRITE_PROJECT_ID: ${{ secrets.APPWRITE_PROJECT_ID }}
           APPWRITE_DATABASE_ID: ${{ secrets.APPWRITE_DATABASE_ID }}
@@ -128,7 +141,6 @@ jobs:
           ADMOB_ANDROID_INTERSTITIAL_ID: ${{ secrets.ADMOB_ANDROID_INTERSTITIAL_ID }}
           ADMOB_ANDROID_REWARDED_ID: ${{ secrets.ADMOB_ANDROID_REWARDED_ID }}
         run: |
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
           python3 - <<'PY'
           import json, os
           keys = [
@@ -154,8 +166,10 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID }}
         run: |
+          BUILD_NUMBER="${{ github.run_number }}"
           flutter build appbundle \
             --release \
+            --build-number="$BUILD_NUMBER" \
             --obfuscate \
             --split-debug-info=build/symbols \
             --dart-define-from-file=dart_defines.json
@@ -260,8 +274,14 @@ jobs:
       - name: Build Test Release APK (arm64-v8a)
         if: github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true
         env:
-          ORG_GRADLE_PROJECT_allowDebugSigning: 'true'
+          SIGNING_READY: ${{ steps.release_secrets.outputs.signing_ready }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.release_secrets.outputs.signing_ready == 'true' && format('{0}/upload-keystore.jks', runner.temp) || '' }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_allowDebugSigning: ${{ steps.release_secrets.outputs.signing_ready != 'true' && 'true' || 'false' }}
           ORG_GRADLE_PROJECT_allowSampleAdMob: 'true'
+          ADMOB_ANDROID_APP_ID: ${{ secrets.ADMOB_ANDROID_APP_ID }}
           APPWRITE_ENDPOINT: ${{ inputs.appwrite_endpoint || secrets.APPWRITE_ENDPOINT }}
           APPWRITE_PROJECT_ID: ${{ inputs.appwrite_project_id || secrets.APPWRITE_PROJECT_ID }}
           APPWRITE_DATABASE_ID: ${{ inputs.appwrite_database_id || secrets.APPWRITE_DATABASE_ID }}
@@ -270,12 +290,35 @@ jobs:
           test -n "$APPWRITE_ENDPOINT"
           test -n "$APPWRITE_PROJECT_ID"
           test -n "$APPWRITE_DATABASE_ID"
+          BUILD_NUMBER="${{ github.run_number }}"
+          if [ "$SIGNING_READY" = "true" ]; then
+            SIGNING_MODE="persistent upload keystore"
+            echo "Signing Test Release APK with persistent upload keystore (build_number=$BUILD_NUMBER)."
+          else
+            SIGNING_MODE="ephemeral debug keystore"
+            echo "::warning::Android keystore secrets are not configured; APK is signed with an ephemeral debug key and cannot be installed as an in-place update over earlier CI builds."
+          fi
           flutter build apk --release --split-per-abi --target-platform android-arm64 \
+            --build-number="$BUILD_NUMBER" \
             --dart-define=APPWRITE_ENDPOINT="$APPWRITE_ENDPOINT" \
             --dart-define=APPWRITE_PROJECT_ID="$APPWRITE_PROJECT_ID" \
             --dart-define=APPWRITE_DATABASE_ID="$APPWRITE_DATABASE_ID" \
             --dart-define=APPWRITE_USERS_QUOTA_TABLE_ID="$APPWRITE_USERS_QUOTA_TABLE_ID"
-          ls -lh build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          APK_PATH="build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+          ls -lh "$APK_PATH"
+          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            CERT_SHA256="$("$APKSIGNER" verify --print-certs "$APK_PATH" 2>/dev/null | awk -F'SHA-256 digest: ' '/certificate SHA-256 digest:/ {print $2; exit}')"
+          else
+            CERT_SHA256="$(keytool -printcert -jarfile "$APK_PATH" 2>/dev/null | awk '/SHA256:/ {print $2; exit}')"
+          fi
+          echo "APK signing mode: $SIGNING_MODE | build-number: $BUILD_NUMBER | cert SHA-256: ${CERT_SHA256:-unknown}"
+          {
+            echo "### Test Release APK (arm64-v8a)"
+            echo "- **Signing mode:** $SIGNING_MODE"
+            echo "- **Build number (\`versionCode\` base):** \`$BUILD_NUMBER\`"
+            echo "- **Signing cert SHA-256:** \`${CERT_SHA256:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify Test Release merged manifest permissions
         if: github.event_name == 'workflow_dispatch' && inputs.build_test_apk == true
