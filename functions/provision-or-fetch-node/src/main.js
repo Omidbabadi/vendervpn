@@ -64,7 +64,8 @@ export function createHandler({
 
     const apiKey = headers['x-appwrite-key'] ?? process.env.APPWRITE_API_KEY ?? '';
     const db = createDb(config, apiKey);
-    const xui = createXui(config, log);
+    const xuiConfigured = config.xuiConfigured !== false && Boolean(config.panelUrl);
+    const xui = xuiConfigured ? createXui(config, log) : null;
 
     try {
       const body = parseBody(req);
@@ -127,23 +128,44 @@ export function createHandler({
       }
 
       const clientUuid = existing?.clientUuid || deriveClientUuid(config.deviceHashSalt, deviceHash);
-      const row = await provision({
-        db,
-        config,
-        xui,
-        userId,
-        deviceHash,
-        clientUuid,
-        existingRow: existing,
-        log,
-        now,
-      });
-      audit(log, existing ? 'provision_upgraded' : 'provision_created', {
-        userId,
-        deviceHashPrefix,
-        configVersion: Number(row.configVersion),
-      });
-      return res.json(view(row), 200);
+      try {
+        if (!xui) {
+          throw new XuiError(503, '3x-ui panel is not configured');
+        }
+        const row = await provision({
+          db,
+          config,
+          xui,
+          userId,
+          deviceHash,
+          clientUuid,
+          existingRow: existing,
+          log,
+          now,
+        });
+        audit(log, existing ? 'provision_upgraded' : 'provision_created', {
+          userId,
+          deviceHashPrefix,
+          configVersion: Number(row.configVersion),
+        });
+        return res.json(view(row), 200);
+      } catch (e) {
+        if (!(e instanceof XuiError || e?.name === 'XuiError') || !config.fallbackConfigsTableId) {
+          throw e;
+        }
+        error(`3x-ui panel unavailable (${e.status}): ${e.message}; attempting fallback configs table`);
+        const fallbackLinks = await loadFallbackLinks(db, config, error);
+        if (fallbackLinks.length === 0) {
+          throw e;
+        }
+        audit(log, 'provision_panel_fallback_served', {
+          userId,
+          deviceHashPrefix,
+          xuiStatus: e.status ?? 502,
+          fallbackCount: fallbackLinks.length,
+        });
+        return res.json(fallbackView({ config, existingRow: existing, links: fallbackLinks, now }), 200);
+      }
     } catch (e) {
       if (e instanceof ApiError) {
         return res.json({ error: e.code, ...(e.detail ? { message: e.detail } : {}) }, e.status);
@@ -159,7 +181,7 @@ export function createHandler({
       error(`Unexpected: ${e?.stack ?? e}`);
       return res.json({ error: 'internal' }, 500);
     } finally {
-      await xui.close();
+      if (xui) await xui.close();
     }
   };
 }
@@ -262,7 +284,109 @@ async function provision({ db, config, xui, userId, deviceHash, clientUuid, exis
   }
 }
 
-export { findByDeviceHash, findByUserId };
+export { extractFallbackLinksFromRow, findByDeviceHash, findByUserId };
+
+const SUPPORTED_LINK_RE = /(?:vless|vmess|trojan|ss|hysteria2|hy2|socks):\/\/[^\s"'<>]+/gi;
+
+/** Extracts valid V2Ray/VLESS share links from a fallback `configs` table row. */
+function extractFallbackLinksFromRow(row) {
+  if (!row || typeof row !== 'object') return [];
+  if (row.enable === false || row.enabled === false || row.isActive === false) {
+    return [];
+  }
+  const raw =
+    row.v2raylinks ??
+    row.v2rayLinks ??
+    row.v2ray_links ??
+    row.url ??
+    row.links ??
+    row.link ??
+    row.config;
+  if (raw == null) return [];
+
+  const chunks = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (item != null) chunks.push(String(item));
+    }
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item != null) chunks.push(String(item));
+          }
+        } else {
+          chunks.push(trimmed);
+        }
+      } catch {
+        chunks.push(trimmed);
+      }
+    } else {
+      chunks.push(trimmed);
+    }
+  }
+
+  const found = [];
+  for (const chunk of chunks) {
+    const matches = chunk.match(SUPPORTED_LINK_RE);
+    if (matches) {
+      for (const m of matches) {
+        found.push(m.trim());
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Reads emergency fallback VLESS/V2Ray links from the Appwrite `configs` table
+ * when 3x-ui does not respond. Returns `[]` on empty table or read error so
+ * the caller can cleanly propagate the original `502 panel_error`.
+ */
+async function loadFallbackLinks(db, config, error) {
+  try {
+    const { rows } = await db.listRows({
+      databaseId: config.databaseId,
+      tableId: config.fallbackConfigsTableId,
+      queries: [Query.limit(100)],
+    });
+    const deduped = new Set();
+    for (const row of rows ?? []) {
+      for (const link of extractFallbackLinksFromRow(row)) {
+        deduped.add(link);
+      }
+    }
+    return Array.from(deduped);
+  } catch (err) {
+    error(`Fallback configs table read failed (${config.fallbackConfigsTableId}): ${err?.message ?? err}`);
+    return [];
+  }
+}
+
+/**
+ * Builds a fallback response with `configVersion: 0` (< CONFIG_VERSION) so the
+ * Flutter app connects immediately while automatically retrying real 3x-ui
+ * provisioning on the next open/refresh once the panel recovers.
+ */
+function fallbackView({ config, existingRow, links, now }) {
+  const bonusQuotaBytes = Math.max(0, Number(existingRow?.bonusQuotaBytes ?? 0));
+  const totalBytes = existingRow
+    ? Math.max(0, Number(existingRow.totalBytes ?? config.baseQuotaBytes + bonusQuotaBytes))
+    : config.baseQuotaBytes;
+  const usedBytes = Math.max(0, Number(existingRow?.usedBytes ?? 0));
+  return {
+    remainingBytes: Math.max(0, totalBytes - usedBytes),
+    totalBytes,
+    bonusQuotaBytes,
+    v2rayLinks: links,
+    configVersion: 0,
+    lastResetAt: existingRow?.lastResetAt ?? now().toISOString(),
+    source: 'fallback_configs',
+  };
+}
 
 /** Looks up an existing users_quota row by userId (direct rowId lookup + index fallback). */
 async function findByUserId(db, config, userId) {
