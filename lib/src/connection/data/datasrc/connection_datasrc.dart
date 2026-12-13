@@ -80,7 +80,7 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
     if (cache == null) return config;
     return V2rayConfigPatcher.patch(
       config,
-      directIran: cache.directIranEnabled,
+      directCountry: cache.directCountry,
       dnsPreset: cache.dnsPreset,
       tlsFragment: cache.tlsFragmentEnabled,
       tlsFragmentPreset: cache.tlsFragmentPreset,

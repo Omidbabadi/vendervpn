@@ -16,7 +16,7 @@ class BackupFormatException implements Exception {
 
 class RoutingBackupData {
   const RoutingBackupData({
-    required this.directIranEnabled,
+    required this.directCountry,
     required this.dnsPreset,
     required this.tlsFragmentEnabled,
     this.tlsFragmentPreset = V2rayConfigPatcher.fragmentPresetTcpSafe,
@@ -25,7 +25,9 @@ class RoutingBackupData {
     this.tlsFragmentInterval = V2rayConfigPatcher.defaultFragmentInterval,
   });
 
-  final bool directIranEnabled;
+  final String directCountry;
+  bool get directIranEnabled =>
+      directCountry == V2rayConfigPatcher.directCountryIr;
   final String dnsPreset;
   final bool tlsFragmentEnabled;
   final String tlsFragmentPreset;
@@ -57,6 +59,7 @@ abstract final class BackupCodec {
       'app': 'vendervpn',
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'routing': <String, dynamic>{
+        'directCountry': cache.directCountry,
         'directIranEnabled': cache.directIranEnabled,
         'dnsPreset': cache.dnsPreset,
         'tlsFragmentEnabled': cache.tlsFragmentEnabled,
@@ -137,7 +140,19 @@ abstract final class BackupCodec {
     }
     RoutingBackupData? routing;
     if (rawRouting is Map) {
+      final rawDirectCountry = rawRouting['directCountry'];
       final rawDirectIran = rawRouting['directIranEnabled'];
+      final String directCountry;
+      if (rawDirectCountry is String &&
+          CacheHelper.validDirectCountries.contains(
+            rawDirectCountry.trim().toLowerCase(),
+          )) {
+        directCountry = rawDirectCountry.trim().toLowerCase();
+      } else if (rawDirectIran is bool && rawDirectIran) {
+        directCountry = V2rayConfigPatcher.directCountryIr;
+      } else {
+        directCountry = V2rayConfigPatcher.directCountryOff;
+      }
       final rawDns = rawRouting['dnsPreset'];
       final rawFragment = rawRouting['tlsFragmentEnabled'];
       final rawFragmentPreset = rawRouting['tlsFragmentPreset'];
@@ -156,7 +171,7 @@ abstract final class BackupCodec {
               ? rawFragmentPreset
               : V2rayConfigPatcher.fragmentPresetTcpSafe;
       routing = RoutingBackupData(
-        directIranEnabled: rawDirectIran is bool ? rawDirectIran : false,
+        directCountry: directCountry,
         dnsPreset: dnsPreset,
         tlsFragmentEnabled: rawFragment is bool ? rawFragment : false,
         tlsFragmentPreset: tlsFragmentPreset,
@@ -225,7 +240,7 @@ abstract final class BackupCodec {
 
     final routing = backup.routing;
     if (routing != null) {
-      await cache.setDirectIranEnabled(routing.directIranEnabled);
+      await cache.setDirectCountry(routing.directCountry);
       await cache.setDnsPreset(routing.dnsPreset);
       await cache.setTlsFragmentEnabled(routing.tlsFragmentEnabled);
       await cache.setTlsFragmentPreset(routing.tlsFragmentPreset);

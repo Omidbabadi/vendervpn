@@ -4,6 +4,98 @@ import 'dart:convert';
 /// DNS-over-HTTPS, and anti-censorship TLS fragment preferences without
 /// mutating the original persisted node config.
 abstract final class V2rayConfigPatcher {
+  static const directCountryOff = 'off';
+  static const directCountryIr = 'ir';
+  static const directCountryCn = 'cn';
+  static const directCountryRu = 'ru';
+  static const directCountryTr = 'tr';
+  static const directCountryAe = 'ae';
+  static const directCountrySa = 'sa';
+  static const directCountryPk = 'pk';
+  static const directCountryEg = 'eg';
+  static const directCountryBy = 'by';
+  static const directCountryTm = 'tm';
+  static const directCountryVn = 'vn';
+  static const directCountryId = 'id';
+
+  /// Verified direct-bypass rules for high-VPN-usage countries.
+  /// Every `geosite:*` and `geoip:*` tag here is verified present in the
+  /// bundled `libv2ray.aar` (`geosite.dat` + `geoip.dat`) so Xray never fails
+  /// to boot with an unknown geodata code.
+  static const Map<String, ({List<String> domains, List<String> ips})>
+  directCountryRules = {
+    directCountryIr: (
+      domains: <String>['geosite:category-ir', 'domain:ir'],
+      ips: <String>['geoip:ir', 'geoip:private'],
+    ),
+    directCountryCn: (
+      domains: <String>['geosite:cn', 'domain:cn'],
+      ips: <String>['geoip:cn', 'geoip:private'],
+    ),
+    directCountryRu: (
+      domains: <String>['geosite:category-ru', 'domain:ru', 'domain:su'],
+      ips: <String>['geoip:ru', 'geoip:private'],
+    ),
+    directCountryTr: (
+      domains: <String>['domain:tr'],
+      ips: <String>['geoip:tr', 'geoip:private'],
+    ),
+    directCountryAe: (
+      domains: <String>['domain:ae'],
+      ips: <String>['geoip:ae', 'geoip:private'],
+    ),
+    directCountrySa: (
+      domains: <String>['domain:sa'],
+      ips: <String>['geoip:sa', 'geoip:private'],
+    ),
+    directCountryPk: (
+      domains: <String>['domain:pk'],
+      ips: <String>['geoip:pk', 'geoip:private'],
+    ),
+    directCountryEg: (
+      domains: <String>['domain:eg'],
+      ips: <String>['geoip:eg', 'geoip:private'],
+    ),
+    directCountryBy: (
+      domains: <String>['domain:by'],
+      ips: <String>['geoip:by', 'geoip:private'],
+    ),
+    directCountryTm: (
+      domains: <String>['domain:tm'],
+      ips: <String>['geoip:tm', 'geoip:private'],
+    ),
+    directCountryVn: (
+      domains: <String>['domain:vn'],
+      ips: <String>['geoip:vn', 'geoip:private'],
+    ),
+    directCountryId: (
+      domains: <String>['domain:id'],
+      ips: <String>['geoip:id', 'geoip:private'],
+    ),
+  };
+
+  /// Ordered list of supported direct-bypass country codes for UI pickers.
+  static const List<String> supportedDirectCountries = <String>[
+    directCountryIr,
+    directCountryCn,
+    directCountryRu,
+    directCountryTr,
+    directCountryAe,
+    directCountrySa,
+    directCountryPk,
+    directCountryEg,
+    directCountryBy,
+    directCountryTm,
+    directCountryVn,
+    directCountryId,
+  ];
+
+  static String sanitizeDirectCountry(String? raw) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    if (directCountryRules.containsKey(normalized)) return normalized;
+    return directCountryOff;
+  }
+
   static const dnsPresetAuto = 'auto';
   static const dnsPresetCloudflare = 'cloudflare';
   static const dnsPresetQuad9 = 'quad9';
@@ -133,6 +225,7 @@ abstract final class V2rayConfigPatcher {
   static String patch(
     String rawJson, {
     bool directIran = false,
+    String directCountry = directCountryOff,
     String dnsPreset = dnsPresetAuto,
     bool tlsFragment = false,
     String tlsFragmentPreset = fragmentPresetTcpSafe,
@@ -140,9 +233,16 @@ abstract final class V2rayConfigPatcher {
     String? customFragmentLength,
     String? customFragmentInterval,
   }) {
+    final resolvedCountry = sanitizeDirectCountry(
+      directCountry != directCountryOff
+          ? directCountry
+          : (directIran ? directCountryIr : directCountryOff),
+    );
     final dnsServers =
         dnsPreset != dnsPresetAuto ? dnsPresetServers[dnsPreset] : null;
-    if (!directIran && dnsServers == null && !tlsFragment) {
+    if (resolvedCountry == directCountryOff &&
+        dnsServers == null &&
+        !tlsFragment) {
       return rawJson;
     }
 
@@ -158,8 +258,8 @@ abstract final class V2rayConfigPatcher {
 
     final config = _deepCopyMap(decoded);
 
-    if (directIran) {
-      _applyDirectIran(config);
+    if (resolvedCountry != directCountryOff) {
+      _applyDirectCountry(config, resolvedCountry);
     }
     if (dnsServers != null) {
       _applyDnsPreset(config, dnsServers);
@@ -177,7 +277,13 @@ abstract final class V2rayConfigPatcher {
     return json.encode(config);
   }
 
-  static void _applyDirectIran(Map<String, dynamic> config) {
+  static void _applyDirectCountry(
+    Map<String, dynamic> config,
+    String countryCode,
+  ) {
+    final countryRule = directCountryRules[countryCode];
+    if (countryRule == null) return;
+
     final outbounds = _ensureList(config, 'outbounds');
     final hasDirect = outbounds.any(
       (o) => o is Map && o['tag'] == 'direct',
@@ -195,36 +301,36 @@ abstract final class V2rayConfigPatcher {
       routing['domainStrategy'] = 'IPIfNonMatch';
     }
 
+    final primaryDomain = countryRule.domains.first;
+    final primaryIp = countryRule.ips.first;
+
     final existingRules = _ensureList(routing, 'rules');
-    final hasIranDomainRule = existingRules.any(
+    final hasDomainRule = existingRules.any(
       (r) =>
           r is Map &&
           r['outboundTag'] == 'direct' &&
           r['domain'] is List &&
-          (r['domain'] as List).contains('geosite:category-ir'),
+          (r['domain'] as List).contains(primaryDomain),
     );
-    final hasIranIpRule = existingRules.any(
+    final hasIpRule = existingRules.any(
       (r) =>
           r is Map &&
           r['outboundTag'] == 'direct' &&
           r['ip'] is List &&
-          (r['ip'] as List).contains('geoip:ir'),
+          (r['ip'] as List).contains(primaryIp),
     );
 
     final rulesToPrepend = <Map<String, dynamic>>[
-      if (!hasIranDomainRule)
+      if (!hasDomainRule)
         <String, dynamic>{
           'type': 'field',
-          'domain': <String>[
-            'geosite:category-ir',
-            'domain:ir',
-          ],
+          'domain': List<String>.from(countryRule.domains),
           'outboundTag': 'direct',
         },
-      if (!hasIranIpRule)
+      if (!hasIpRule)
         <String, dynamic>{
           'type': 'field',
-          'ip': <String>['geoip:ir', 'geoip:private'],
+          'ip': List<String>.from(countryRule.ips),
           'outboundTag': 'direct',
         },
     ];

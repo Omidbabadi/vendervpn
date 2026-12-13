@@ -49,7 +49,7 @@ class CdnProbeDatasrc {
     if (cache == null) return rawJson;
     return V2rayConfigPatcher.patch(
       rawJson,
-      directIran: cache.directIranEnabled,
+      directCountry: cache.directCountry,
       dnsPreset: cache.dnsPreset,
       tlsFragment: cache.tlsFragmentEnabled,
       tlsFragmentPreset: cache.tlsFragmentPreset,

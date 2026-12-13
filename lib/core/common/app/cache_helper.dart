@@ -79,12 +79,29 @@ class CacheHelper {
   static const _cdnRemoteCidrsPrefix = 'cdn_remote_cidrs:';
 
   static const _directIranEnabledKey = 'direct_iran_enabled';
+  static const _directCountryKey = 'direct_routing_country';
   static const _dnsPresetKey = 'dns_preset';
   static const _tlsFragmentEnabledKey = 'tls_fragment_enabled';
   static const _tlsFragmentPresetKey = 'tls_fragment_preset';
   static const _tlsFragmentPacketsKey = 'tls_fragment_packets';
   static const _tlsFragmentLengthKey = 'tls_fragment_length';
   static const _tlsFragmentIntervalKey = 'tls_fragment_interval';
+
+  static const validDirectCountries = <String>{
+    'off',
+    'ir',
+    'cn',
+    'ru',
+    'tr',
+    'ae',
+    'sa',
+    'pk',
+    'eg',
+    'by',
+    'tm',
+    'vn',
+    'id',
+  };
 
   static const validDnsPresets = <String>{
     'auto',
@@ -402,11 +419,28 @@ class CacheHelper {
     await _pref.setString(_cdnConnectionMode, modeName);
   }
 
-  bool get directIranEnabled => _pref.getBool(_directIranEnabledKey) ?? false;
-
-  Future<void> setDirectIranEnabled(bool v) async {
-    await _pref.setBool(_directIranEnabledKey, v);
+  /// Selected domestic direct-bypass country code (`off` or one of
+  /// [validDirectCountries]). Automatically migrates legacy
+  /// `direct_iran_enabled = true` to `'ir'`.
+  String get directCountry {
+    final raw = _pref.getString(_directCountryKey)?.trim().toLowerCase();
+    if (raw != null && validDirectCountries.contains(raw)) return raw;
+    if (_pref.getBool(_directIranEnabledKey) == true) return 'ir';
+    return 'off';
   }
+
+  Future<void> setDirectCountry(String code) async {
+    final normalized = code.trim().toLowerCase();
+    final valid =
+        validDirectCountries.contains(normalized) ? normalized : 'off';
+    await _pref.setString(_directCountryKey, valid);
+    await _pref.setBool(_directIranEnabledKey, valid == 'ir');
+  }
+
+  bool get directIranEnabled => directCountry == 'ir';
+
+  Future<void> setDirectIranEnabled(bool v) =>
+      setDirectCountry(v ? 'ir' : 'off');
 
   String get dnsPreset {
     final raw = _pref.getString(_dnsPresetKey);

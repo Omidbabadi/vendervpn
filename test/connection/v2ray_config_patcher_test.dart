@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vendervpn/core/common/app/cache_helper.dart';
 import 'package:vendervpn/src/connection/data/datasrc/v2ray_config_patcher.dart';
+import 'package:vendervpn/src/settings/presentation/utils/backup_codec.dart';
 
 void main() {
   String sampleConfig({
@@ -440,6 +443,101 @@ void main() {
             .length,
         2,
       );
+    });
+  });
+
+  group('Multi-country Direct Local Routing', () {
+    test('patches all 12 supported countries with verified rules and idempotency', () {
+      const geositeExpectations = <String, String>{
+        'ir': 'geosite:category-ir',
+        'cn': 'geosite:cn',
+        'ru': 'geosite:category-ru',
+      };
+
+      expect(V2rayConfigPatcher.supportedDirectCountries.length, 12);
+
+      for (final code in V2rayConfigPatcher.supportedDirectCountries) {
+        final raw = sampleConfig();
+        final patchedJson = V2rayConfigPatcher.patch(raw, directCountry: code);
+        final patched = json.decode(patchedJson) as Map<String, dynamic>;
+        final routing = patched['routing'] as Map<String, dynamic>;
+        final rules = routing['rules'] as List<dynamic>;
+
+        expect(rules.length, 2, reason: 'country=$code');
+        final domainRule = rules[0] as Map<String, dynamic>;
+        final ipRule = rules[1] as Map<String, dynamic>;
+        final domains = List<String>.from(domainRule['domain'] as List);
+        final ips = List<String>.from(ipRule['ip'] as List);
+
+        expect(domainRule['outboundTag'], 'direct');
+        expect(domains, contains('domain:$code'));
+        if (geositeExpectations.containsKey(code)) {
+          expect(domains, contains(geositeExpectations[code]));
+        } else {
+          // Ensure countries without bundled geosite lists never emit geosite:*
+          expect(domains.any((d) => d.startsWith('geosite:')), isFalse);
+        }
+
+        expect(ipRule['outboundTag'], 'direct');
+        expect(ips, containsAll(<String>['geoip:$code', 'geoip:private']));
+
+        // Re-patching with same country is idempotent.
+        final repatched =
+            json.decode(
+                  V2rayConfigPatcher.patch(patchedJson, directCountry: code),
+                )
+                as Map<String, dynamic>;
+        expect(
+          ((repatched['routing'] as Map<String, dynamic>)['rules'] as List)
+              .length,
+          2,
+        );
+      }
+    });
+
+    test('unknown directCountry falls back to off (no-op)', () {
+      final raw = sampleConfig();
+      expect(
+        V2rayConfigPatcher.patch(raw, directCountry: 'xx'),
+        equals(raw),
+      );
+    });
+
+    test('CacheHelper migrates legacy direct_iran_enabled and BackupCodec round-trips directCountry', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({'direct_iran_enabled': true});
+      final prefs = await SharedPreferences.getInstance();
+      final cache = CacheHelper(prefs);
+
+      // Legacy boolean automatically resolves to 'ir'
+      expect(cache.directCountry, 'ir');
+      expect(cache.directIranEnabled, isTrue);
+
+      // Switching to China updates persisted directCountry and clears legacy Iran flag
+      await cache.setDirectCountry('cn');
+      expect(cache.directCountry, 'cn');
+      expect(cache.directIranEnabled, isFalse);
+
+      // Backup export & restore preserves directCountry='cn'
+      final encoded = BackupCodec.encodeFromCache(cache);
+      final parsed = BackupCodec.parse(encoded);
+      expect(parsed.routing?.directCountry, 'cn');
+
+      await cache.setDirectCountry('off');
+      await BackupCodec.applyToCache(cache, parsed);
+      expect(cache.directCountry, 'cn');
+
+      // Legacy v1 backup containing only directIranEnabled=true restores as 'ir'
+      final legacyJson = json.encode({
+        'v': 1,
+        'routing': {
+          'directIranEnabled': true,
+          'dnsPreset': 'auto',
+          'tlsFragmentEnabled': false,
+        },
+      });
+      final legacyParsed = BackupCodec.parse(legacyJson);
+      expect(legacyParsed.routing?.directCountry, 'ir');
     });
   });
 }

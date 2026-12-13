@@ -23,13 +23,70 @@ class SettingsStrings {
           ? 'ترافیک داخلی، DNS امن و عبور از محدودیت TLS'
           : 'Domestic bypass, encrypted DoH DNS & TLS fragmentation';
 
-  String get directIranTitle =>
-      isFa ? 'عبور مستقیم سایت‌های ایرانی' : 'Direct Iran Routing';
+  String get directRoutingTitle =>
+      isFa ? 'عبور مستقیم ترافیک داخلی' : 'Direct Local Routing';
 
-  String get directIranSubtitle =>
+  String get directRoutingOff => isFa ? 'خاموش' : 'Off';
+
+  String get directRoutingPickerTitle =>
+      isFa ? 'انتخاب کشور عبور مستقیم' : 'Direct Bypass Country';
+
+  String get directRoutingPickerSubtitle =>
       isFa
-          ? 'بانک‌ها، دامنه‌های .ir و IPهای ایران بدون VPN باز می‌شوند'
-          : 'Bypass VPN for Iranian sites (.ir), banks & local IPs';
+          ? 'دامنه‌ها، بانک‌ها و IPهای کشور انتخابی بدون VPN باز می‌شوند.'
+          : 'Domestic sites, banks & local IPs for the selected country bypass VPN.';
+
+  String get directRoutingOffSubtitle =>
+      isFa
+          ? 'همه ترافیک از VPN عبور می‌کند (برای استثنای کشور خود انتخاب کنید)'
+          : 'Bypass VPN for domestic sites, banks & local IPs';
+
+  String directRoutingActiveSubtitle(String code) {
+    final name = directCountryName(code);
+    final tld = '.$code';
+    return isFa
+        ? 'سایت‌های $name ($tld) و IPهای داخلی مستقیم باز می‌شوند'
+        : 'Bypassing $name ($tld) & local IPs';
+  }
+
+  String directCountryFlag(String code) => switch (code) {
+    'ir' => '🇮🇷',
+    'cn' => '🇨🇳',
+    'ru' => '🇷🇺',
+    'tr' => '🇹🇷',
+    'ae' => '🇦🇪',
+    'sa' => '🇸🇦',
+    'pk' => '🇵🇰',
+    'eg' => '🇪🇬',
+    'by' => '🇧🇾',
+    'tm' => '🇹🇲',
+    'vn' => '🇻🇳',
+    'id' => '🇮🇩',
+    _ => '🌐',
+  };
+
+  String directCountryName(String code) => switch (code) {
+    'ir' => isFa ? 'ایران' : 'Iran',
+    'cn' => isFa ? 'چین' : 'China',
+    'ru' => isFa ? 'روسیه' : 'Russia',
+    'tr' => isFa ? 'ترکیه' : 'Turkey',
+    'ae' => isFa ? 'امارات' : 'UAE',
+    'sa' => isFa ? 'عربستان' : 'Saudi Arabia',
+    'pk' => isFa ? 'پاکستان' : 'Pakistan',
+    'eg' => isFa ? 'مصر' : 'Egypt',
+    'by' => isFa ? 'بلاروس' : 'Belarus',
+    'tm' => isFa ? 'ترکمنستان' : 'Turkmenistan',
+    'vn' => isFa ? 'ویتنام' : 'Vietnam',
+    'id' => isFa ? 'اندونزی' : 'Indonesia',
+    _ => directRoutingOff,
+  };
+
+  String directCountryRuleBadge(String code) => switch (code) {
+    'ir' => '.ir · geosite + geoip',
+    'cn' => '.cn · geosite + geoip',
+    'ru' => '.ru / .su · geosite + geoip',
+    _ => '.$code · domain + geoip',
+  };
 
   String get dnsPresetTitle =>
       isFa ? 'سرور DNS امن (DoH)' : 'Custom DNS (DoH)';

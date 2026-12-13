@@ -5,7 +5,7 @@ import 'package:vendervpn/src/connection/data/datasrc/v2ray_config_patcher.dart'
 
 class VpnRoutingSettingsState {
   const VpnRoutingSettingsState({
-    required this.directIranEnabled,
+    required this.directCountry,
     required this.dnsPreset,
     required this.tlsFragmentEnabled,
     this.tlsFragmentPreset = V2rayConfigPatcher.fragmentPresetTcpSafe,
@@ -14,7 +14,11 @@ class VpnRoutingSettingsState {
     this.tlsFragmentInterval = V2rayConfigPatcher.defaultFragmentInterval,
   });
 
-  final bool directIranEnabled;
+  final String directCountry;
+  bool get hasDirectRouting =>
+      directCountry != V2rayConfigPatcher.directCountryOff;
+  bool get directIranEnabled =>
+      directCountry == V2rayConfigPatcher.directCountryIr;
   final String dnsPreset;
   final bool tlsFragmentEnabled;
   final String tlsFragmentPreset;
@@ -23,7 +27,7 @@ class VpnRoutingSettingsState {
   final String tlsFragmentInterval;
 
   VpnRoutingSettingsState copyWith({
-    bool? directIranEnabled,
+    String? directCountry,
     String? dnsPreset,
     bool? tlsFragmentEnabled,
     String? tlsFragmentPreset,
@@ -32,7 +36,7 @@ class VpnRoutingSettingsState {
     String? tlsFragmentInterval,
   }) {
     return VpnRoutingSettingsState(
-      directIranEnabled: directIranEnabled ?? this.directIranEnabled,
+      directCountry: directCountry ?? this.directCountry,
       dnsPreset: dnsPreset ?? this.dnsPreset,
       tlsFragmentEnabled: tlsFragmentEnabled ?? this.tlsFragmentEnabled,
       tlsFragmentPreset: tlsFragmentPreset ?? this.tlsFragmentPreset,
@@ -54,7 +58,7 @@ class VpnRoutingSettingsNotifier extends Notifier<VpnRoutingSettingsState> {
   @override
   VpnRoutingSettingsState build() {
     return VpnRoutingSettingsState(
-      directIranEnabled: _cache.directIranEnabled,
+      directCountry: _cache.directCountry,
       dnsPreset: _cache.dnsPreset,
       tlsFragmentEnabled: _cache.tlsFragmentEnabled,
       tlsFragmentPreset: _cache.tlsFragmentPreset,
@@ -64,10 +68,17 @@ class VpnRoutingSettingsNotifier extends Notifier<VpnRoutingSettingsState> {
     );
   }
 
-  Future<void> setDirectIranEnabled(bool value) async {
-    state = state.copyWith(directIranEnabled: value);
-    await _cache.setDirectIranEnabled(value);
+  Future<void> setDirectCountry(String code) async {
+    final normalized = V2rayConfigPatcher.sanitizeDirectCountry(code);
+    state = state.copyWith(directCountry: normalized);
+    await _cache.setDirectCountry(normalized);
   }
+
+  Future<void> setDirectIranEnabled(bool value) => setDirectCountry(
+    value
+        ? V2rayConfigPatcher.directCountryIr
+        : V2rayConfigPatcher.directCountryOff,
+  );
 
   Future<void> setDnsPreset(String preset) async {
     final normalized =
@@ -112,7 +123,7 @@ class VpnRoutingSettingsNotifier extends Notifier<VpnRoutingSettingsState> {
 
   void reloadFromCache() {
     state = VpnRoutingSettingsState(
-      directIranEnabled: _cache.directIranEnabled,
+      directCountry: _cache.directCountry,
       dnsPreset: _cache.dnsPreset,
       tlsFragmentEnabled: _cache.tlsFragmentEnabled,
       tlsFragmentPreset: _cache.tlsFragmentPreset,

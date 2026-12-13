@@ -51,7 +51,7 @@ class _SmartRoutingCard extends ConsumerWidget {
     final surfaceColor = Colours.cardSurface(context);
 
     final hasCustomRouting =
-        routing.directIranEnabled ||
+        routing.hasDirectRouting ||
         routing.dnsPreset != V2rayConfigPatcher.dnsPresetAuto ||
         routing.tlsFragmentEnabled;
 
@@ -114,17 +114,19 @@ class _SmartRoutingCard extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
 
-          // Direct Iran Routing toggle
-          _ToggleRow(
-            icon: Icons.alt_route_rounded,
-            accent: Colours.orbEmerald,
-            title: s.directIranTitle,
-            subtitle: s.directIranSubtitle,
-            value: routing.directIranEnabled,
-            onChanged: (v) {
-              HapticFeedback.selectionClick();
-              notifier.setDirectIranEnabled(v);
-            },
+          // Direct Local Routing country selector
+          _DirectCountryRow(
+            strings: s,
+            selectedCountry: routing.directCountry,
+            onTap: () => _showDirectCountryPicker(
+              context,
+              strings: s,
+              selectedCountry: routing.directCountry,
+              onSelect: (code) {
+                HapticFeedback.selectionClick();
+                notifier.setDirectCountry(code);
+              },
+            ),
           ),
           const SizedBox(height: 10),
 
@@ -564,6 +566,266 @@ class _CustomFragmentDialogState extends State<_CustomFragmentDialog> {
       ],
     );
   }
+}
+
+class _DirectCountryRow extends StatelessWidget {
+  const _DirectCountryRow({
+    required this.strings,
+    required this.selectedCountry,
+    required this.onTap,
+  });
+
+  final SettingsStrings strings;
+  final String selectedCountry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = Colours.classicAdabtiveTextColor(context);
+    final isActive = selectedCountry != V2rayConfigPatcher.directCountryOff;
+    const accent = Colours.orbEmerald;
+
+    final badgeLabel =
+        isActive
+            ? '${strings.directCountryFlag(selectedCountry)} ${strings.directCountryName(selectedCountry)}'
+            : strings.directRoutingOff;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: Colours.softChipBg(context).withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color:
+                isActive
+                    ? accent.withValues(alpha: 0.35)
+                    : Colours.subtleBorder(context),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.alt_route_rounded,
+              size: 18,
+              color: isActive ? accent : Colours.subtitleGrey,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    strings.directRoutingTitle,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isActive
+                        ? strings.directRoutingActiveSubtitle(selectedCountry)
+                        : strings.directRoutingOffSubtitle,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Colours.subtitleGrey,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color:
+                    isActive
+                        ? accent.withValues(alpha: 0.14)
+                        : Colours.cardSurface(context),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color:
+                      isActive
+                          ? accent.withValues(alpha: 0.35)
+                          : Colours.subtleBorder(context),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    badgeLabel,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: isActive ? accent : Colours.subtitleGrey,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 15,
+                    color: isActive ? accent : Colours.subtitleGrey,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showDirectCountryPicker(
+  BuildContext context, {
+  required SettingsStrings strings,
+  required String selectedCountry,
+  required ValueChanged<String> onSelect,
+}) async {
+  HapticFeedback.selectionClick();
+  await showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: Colours.cardSurface(context),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (sheetContext) {
+      final textColor = Colours.classicAdabtiveTextColor(sheetContext);
+      final maxHeight = MediaQuery.of(sheetContext).size.height * 0.72;
+      final options = <String>[
+        V2rayConfigPatcher.directCountryOff,
+        ...V2rayConfigPatcher.supportedDirectCountries,
+      ];
+
+      return SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.directRoutingPickerTitle,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: textColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      strings.directRoutingPickerSubtitle,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Colours.subtitleGrey,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  itemCount: options.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (_, index) {
+                    final code = options[index];
+                    final isSelected = code == selectedCountry;
+                    final isOff = code == V2rayConfigPatcher.directCountryOff;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        onSelect(code);
+                        Navigator.of(sheetContext).pop();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              isSelected
+                                  ? Colours.orbEmerald.withValues(alpha: 0.12)
+                                  : Colours.softChipBg(
+                                    sheetContext,
+                                  ).withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color:
+                                isSelected
+                                    ? Colours.orbEmerald.withValues(alpha: 0.45)
+                                    : Colours.subtleBorder(sheetContext),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Text(
+                              isOff ? '🚫' : strings.directCountryFlag(code),
+                              style: const TextStyle(fontSize: 18),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    strings.directCountryName(code),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                  if (!isOff) ...[
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      strings.directCountryRuleBadge(code),
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Colours.subtitleGrey,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (isSelected)
+                              const Icon(
+                                Icons.check_circle_rounded,
+                                size: 20,
+                                color: Colours.orbEmerald,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _ToggleRow extends StatelessWidget {
