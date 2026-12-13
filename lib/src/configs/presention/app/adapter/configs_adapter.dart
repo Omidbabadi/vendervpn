@@ -10,6 +10,7 @@ import 'package:vendervpn/core/common/app/riverpod/current_config.dart';
 import 'package:vendervpn/core/common/app/riverpod/current_configs_list.dart';
 import 'package:vendervpn/core/common/app/riverpod/local_configs_list.dart';
 import 'package:vendervpn/core/common/entities/config.dart';
+import 'package:vendervpn/src/configs/domain/subscription_selection_matcher.dart';
 import 'package:vendervpn/src/configs/domain/usecases/get_cached_configs.dart';
 import 'package:vendervpn/src/configs/domain/usecases/get_configs.dart';
 
@@ -85,14 +86,11 @@ class ConfigsAdapter extends _$ConfigsAdapter {
 
         if (cachedCloud.isNotEmpty) {
           ref.read(currentConfigsListProvider.notifier).setConfigs(cachedCloud);
-          final allAvailable = [...cachedCloud, ...localConfigs];
-          final selected = allAvailable.firstWhere(
-            (c) => c.id == _cacheHelper.id,
-            orElse: () => allAvailable.first,
+          await _reconcileSelectedConfig(
+            cloudConfigs: cachedCloud,
+            localConfigs: localConfigs,
           );
-          ref
-              .read(currentConfigProvider.notifier)
-              .getCachedSelctedConfig(selected);
+          if (!ref.mounted) return;
           state = ConfigsLoaded(cachedCloud);
           if (isManualRefresh) {
             ref.read(configErrorNoticeProvider.notifier).report(l.message);
@@ -101,13 +99,11 @@ class ConfigsAdapter extends _$ConfigsAdapter {
         }
 
         if (localConfigs.isNotEmpty) {
-          final selectedLocal = localConfigs.firstWhere(
-            (c) => c.id == _cacheHelper.id,
-            orElse: () => localConfigs.first,
+          await _reconcileSelectedConfig(
+            cloudConfigs: const <Config>[],
+            localConfigs: localConfigs,
           );
-          ref
-              .read(currentConfigProvider.notifier)
-              .getCachedSelctedConfig(selectedLocal);
+          if (!ref.mounted) return;
           state = ConfigsLoaded(localConfigs);
           if (isManualRefresh) {
             ref.read(configErrorNoticeProvider.notifier).report(l.message);
@@ -124,19 +120,55 @@ class ConfigsAdapter extends _$ConfigsAdapter {
       (r) async {
         ref.read(currentConfigsListProvider.notifier).setConfigs(r);
         final localConfigs = ref.read(localConfigsListProvider);
-        final allAvailable = [...r, ...localConfigs];
-        if (allAvailable.isNotEmpty) {
-          final cachedConfig = allAvailable.firstWhere(
-            (config) => config.id == _cacheHelper.id,
-            orElse: () => allAvailable.first,
-          );
-          ref
-              .read(currentConfigProvider.notifier)
-              .getCachedSelctedConfig(cachedConfig);
-        }
+        await _reconcileSelectedConfig(
+          cloudConfigs: r,
+          localConfigs: localConfigs,
+        );
+        if (!ref.mounted) return;
         state = ConfigsLoaded(r);
       },
     );
+  }
+
+  Future<void> _reconcileSelectedConfig({
+    required List<Config> cloudConfigs,
+    required List<Config> localConfigs,
+  }) async {
+    final allAvailable = [...cloudConfigs, ...localConfigs];
+    if (allAvailable.isEmpty) return;
+
+    final current = ref.read(currentConfigProvider);
+    final desiredId = current?.id ?? _cacheHelper.id;
+    final notifier = ref.read(currentConfigProvider.notifier);
+
+    if (desiredId != null && desiredId.isNotEmpty) {
+      for (final c in allAvailable) {
+        if (c.id == desiredId) {
+          notifier.getCachedSelctedConfig(c);
+          return;
+        }
+      }
+    }
+
+    // If the active selection was a local/subscription node whose ID rotated
+    // during startup auto-sync, keep the user on a matching local node instead
+    // of silently switching them to a Cloud node.
+    if (current != null && !current.isCloud && localConfigs.isNotEmpty) {
+      final sameSource =
+          localConfigs
+              .where((c) => c.importedFrom == current.importedFrom)
+              .toList();
+      final matched = SubscriptionSelectionMatcher.matchRefreshedNode(
+        current,
+        sameSource.isNotEmpty ? sameSource : localConfigs,
+      );
+      if (matched != null) {
+        await notifier.setCurrentConfig(matched);
+        return;
+      }
+    }
+
+    await notifier.setCurrentConfig(allAvailable.first);
   }
 
   Future<void> importFromClipboard(BuildContext context) async {

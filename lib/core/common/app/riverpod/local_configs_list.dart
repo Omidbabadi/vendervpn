@@ -10,6 +10,7 @@ import 'package:vendervpn/core/errors/failures.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
 import 'package:vendervpn/core/utils/stable_hash.dart';
+import 'package:vendervpn/src/configs/domain/subscription_selection_matcher.dart';
 import 'package:vendervpn/src/configs/domain/usecases/extract_node_links.dart';
 import 'package:vendervpn/src/configs/domain/usecases/fetch_subscription.dart';
 import 'package:vendervpn/src/configs/domain/usecases/fetch_subscription_info.dart';
@@ -329,9 +330,14 @@ class LocalConfigsList extends Notifier<List<Config>> {
 
     // Keep nodes from other sources; replace nodes belonging to this subscription
     // (including any legacy name-keyed nodes migrating to immutable `sub:<id>`).
+    final oldSubNodes = state.where(isSameSubscription).toList();
     final retained = state.where((c) => !isSameSubscription(c)).toList();
+    final enrichedModels = SubscriptionSelectionMatcher.carryOverPings(
+      oldSubNodes,
+      newModels,
+    );
     final existingById = <String, Config>{for (final c in retained) c.id: c};
-    for (final model in newModels) {
+    for (final model in enrichedModels) {
       existingById[model.id] = model;
     }
     final merged = existingById.values.toList();
@@ -348,21 +354,23 @@ class LocalConfigsList extends Notifier<List<Config>> {
       return;
     }
 
-    // If the selected node belonged to this subscription, re-point the
-    // selection at its refreshed copy (ids may change when migrating from
-    // legacy unscoped/name-scoped ids), or reconcile if removed upstream.
-    if (isSameSubscription(current) && !merged.any((c) => c.id == current.id)) {
-      var repointed = false;
-      for (final model in newModels) {
-        if (model.uri == current.uri) {
+    // If the selected node belonged to this subscription, repoint it within
+    // the refreshed subscription using a non-UUID matching cascade (exact id ->
+    // exact uri -> uri ignoring remark -> unique remark -> unique endpoint ->
+    // same subscription's first node) so upstream remark/IP rotations never
+    // kick the user out to an unrelated local or Cloud node.
+    if (isSameSubscription(current)) {
+      final replacement = SubscriptionSelectionMatcher.matchRefreshedNode(
+        current,
+        enrichedModels,
+      );
+      if (replacement != null) {
+        if (replacement != current) {
           await ref
               .read(currentConfigProvider.notifier)
-              .setCurrentConfig(model);
-          repointed = true;
-          break;
+              .setCurrentConfig(replacement);
         }
-      }
-      if (!repointed) {
+      } else {
         await _reconcileCurrentConfig(merged);
       }
     }
