@@ -218,7 +218,7 @@
   "sub_url_action": "Sub URL",
   "no_cloud_nodes": "No cloud nodes synced yet",
   "no_local_nodes": "No local nodes imported yet",
-  "no_cloud_nodes_hint": "Tap the sync icon above to fetch Appwrite nodes",
+  "no_cloud_nodes_hint": "Tap the sync icon above to fetch Vender servers",
   "no_local_nodes_hint": "Import from Clipboard, QR Code, or Subscription URL",
   "clipboard_empty_title": "Clipboard Empty",
   "clipboard_empty_msg": "Copy a V2Ray link or subscription URL first.",

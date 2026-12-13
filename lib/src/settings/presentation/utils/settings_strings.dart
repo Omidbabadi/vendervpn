@@ -134,8 +134,8 @@ class SettingsStrings {
 
   String get diagnosticsSubtitle =>
       isFa
-          ? 'بررسی سریع DNS، سرور ابری، Cloudflare و تونل VPN'
-          : '1-tap check for DNS, backend, Cloudflare & VPN tunnel';
+          ? 'بررسی سریع DNS، سرورهای وندر، Cloudflare و تونل VPN'
+          : '1-tap check for DNS, Vender servers, Cloudflare & VPN tunnel';
 
   String get backupRestoreTitle =>
       isFa ? 'پشتیبان‌گیری و بازیابی' : 'Backup & Restore';
@@ -159,13 +159,15 @@ class SettingsStrings {
           : 'Check internet connectivity or switch DNS to Cloudflare / Quad9.';
 
   String get diagBackendTitle =>
-      isFa ? 'دسترسی به سرور Appwrite' : 'Appwrite Backend';
+      isFa ? 'دسترسی به سرورهای وندر' : 'Vender Servers';
   String get diagBackendNotConfigured =>
-      isFa ? 'آدرس سرور تنظیم نشده است' : 'Backend endpoint not configured';
+      isFa
+          ? 'آدرس سرورهای وندر تنظیم نشده است'
+          : 'Vender servers endpoint not configured';
   String get diagBackendHint =>
       isFa
-          ? 'سرور در دسترس نیست — TLS Fragment را فعال کنید یا از نود محلی استفاده کنید.'
-          : 'Backend unreachable — try enabling TLS Fragment or a local node.';
+          ? 'سرورهای وندر در دسترس نیستند — TLS Fragment را فعال کنید یا از نود محلی استفاده کنید.'
+          : 'Vender servers unreachable — try enabling TLS Fragment or a local node.';
 
   String get diagCloudflareTitle =>
       isFa ? 'اتصال به لبه Cloudflare' : 'Cloudflare Edge (443)';

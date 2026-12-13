@@ -269,7 +269,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get no_cloud_nodes_hint =>
-      'برای دریافت سرورها روی دکمه همگام‌سازی بالا بزنید';
+      'برای دریافت سرورهای وندر روی دکمه همگام‌سازی بالا بزنید';
 
   @override
   String get no_local_nodes_hint =>

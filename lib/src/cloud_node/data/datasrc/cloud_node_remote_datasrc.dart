@@ -74,7 +74,7 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       rethrow;
     } on AppwriteException catch (e) {
       throw ServerException(
-        message: e.message ?? e.type ?? 'appwrite_error',
+        message: _sanitizeErrorMessage(e),
         statusCode: e.code ?? 503,
       );
     } on TimeoutException {
@@ -123,7 +123,7 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       rethrow;
     } on AppwriteException catch (e) {
       throw ServerException(
-        message: e.message ?? e.type ?? 'appwrite_error',
+        message: _sanitizeErrorMessage(e),
         statusCode: e.code ?? 503,
       );
     } on TimeoutException {
@@ -171,7 +171,7 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       rethrow;
     } on AppwriteException catch (e) {
       throw ServerException(
-        message: e.message ?? e.type ?? 'appwrite_error',
+        message: _sanitizeErrorMessage(e),
         statusCode: e.code ?? 503,
       );
     } on TimeoutException {
@@ -231,7 +231,7 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
       rethrow;
     } on AppwriteException catch (e) {
       throw ServerException(
-        message: e.message ?? e.type ?? 'appwrite_error',
+        message: _sanitizeErrorMessage(e),
         statusCode: e.code ?? 503,
       );
     } on TimeoutException {
@@ -244,6 +244,16 @@ class CloudNodeRemoteDatasrcImpl implements CloudNodeRemoteDatasrc {
     } catch (e) {
       throw ServerException(message: e.toString(), statusCode: 500);
     }
+  }
+
+  static String _sanitizeErrorMessage(AppwriteException e) {
+    final raw = (e.message ?? e.type ?? '').trim();
+    if (raw.isEmpty) return 'Vender servers error';
+    final cleaned = raw.replaceAll(
+      RegExp('appwrite', caseSensitive: false),
+      'Vender servers',
+    );
+    return cleaned.isEmpty ? 'Vender servers error' : cleaned;
   }
 
   static DataMap _decode(String body) {

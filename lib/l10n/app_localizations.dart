@@ -614,7 +614,7 @@ abstract class AppLocalizations {
   /// No description provided for @no_cloud_nodes_hint.
   ///
   /// In en, this message translates to:
-  /// **'Tap the sync icon above to fetch Appwrite nodes'**
+  /// **'Tap the sync icon above to fetch Vender servers'**
   String get no_cloud_nodes_hint;
 
   /// No description provided for @no_local_nodes_hint.

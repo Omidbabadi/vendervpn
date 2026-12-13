@@ -270,7 +270,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get no_cloud_nodes_hint =>
-      'Tap the sync icon above to fetch Appwrite nodes';
+      'Tap the sync icon above to fetch Vender servers';
 
   @override
   String get no_local_nodes_hint =>
