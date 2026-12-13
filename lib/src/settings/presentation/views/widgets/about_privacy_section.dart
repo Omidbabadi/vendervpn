@@ -16,7 +16,9 @@ class AboutPrivacySection extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final textColor = Colours.classicAdabtiveTextColor(context);
     final surfaceColor = Colours.cardSurface(context);
-    const policyUrl = AppConfig.privacyPolicyUrl;
+    final policyUrl = AppConfig.privacyPolicyUrlForLanguage(
+      Localizations.localeOf(context).languageCode,
+    );
 
     showModalBottomSheet<void>(
       context: context,
@@ -105,9 +107,7 @@ class AboutPrivacySection extends ConsumerWidget {
                         tooltip: l10n.logs_copy,
                         onPressed: () {
                           HapticFeedback.lightImpact();
-                          Clipboard.setData(
-                            const ClipboardData(text: policyUrl),
-                          );
+                          Clipboard.setData(ClipboardData(text: policyUrl));
                           CoreUtils.showSnackBar(
                             sheetContext,
                             false,
@@ -186,7 +186,9 @@ class AboutPrivacySection extends ConsumerWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        AppConfig.privacyPolicyUrl,
+                        AppConfig.privacyPolicyUrlForLanguage(
+                          Localizations.localeOf(context).languageCode,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(

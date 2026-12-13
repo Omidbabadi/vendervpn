@@ -19,10 +19,24 @@ abstract final class AppConfig {
   );
 
   // --- Legal / Privacy -------------------------------------------------------
+  static const _defaultPrivacyPolicyUrl =
+      'https://site.sites-vender.flutterdevs.top/privacy/';
+  static const _defaultPrivacyPolicyFaUrl =
+      'https://site.sites-vender.flutterdevs.top/fa/privacy/';
+
   static const privacyPolicyUrl = String.fromEnvironment(
     'PRIVACY_POLICY_URL',
-    defaultValue: 'https://vendervpn.com/privacy',
+    defaultValue: _defaultPrivacyPolicyUrl,
   );
+
+  /// Returns the Persian Privacy Policy page when the user's locale is `fa`
+  /// and no custom `PRIVACY_POLICY_URL` override was supplied at build time.
+  static String privacyPolicyUrlForLanguage(String languageCode) {
+    if (languageCode == 'fa' && privacyPolicyUrl == _defaultPrivacyPolicyUrl) {
+      return _defaultPrivacyPolicyFaUrl;
+    }
+    return privacyPolicyUrl;
+  }
 
   /// Throws a [StateError] with setup instructions when a required value is
   /// missing, so a misconfigured build fails loudly at startup.
