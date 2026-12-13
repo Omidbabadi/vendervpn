@@ -39,10 +39,9 @@ abstract class Colours {
   static const Color pastelMintBg = PalletSeeds.pastelMintBg;
   static const Color pastelMintFg = PalletSeeds.pastelMintFg;
 
-  /// Picks light or dark exactly as before (no theme-switch animation), so
-  /// these helpers look the same until their callers move to `context.pallet`.
-  static Pallet _p(BuildContext context) =>
-      context.isDarkMode ? Pallet.dark : Pallet.light;
+  /// Resolves the active [Pallet] through [Theme.of] so callers automatically
+  /// rebuild and animate cleanly whenever [ThemeMode] changes.
+  static Pallet _p(BuildContext context) => context.pallet;
 
   static Color scaffoldBg(BuildContext context) => _p(context).background;
 

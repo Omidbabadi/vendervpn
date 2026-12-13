@@ -1,17 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:vendervpn/core/res/styles/pallet.dart';
 
-import '../common/singelton/core.dart';
-
-
 extension ContextExt on BuildContext {
   ThemeData get theme => Theme.of(this);
 
   /// The app's colour tokens. Falls back to the light/dark seed when the
   /// theme has no [Pallet] (e.g. a bare widget test).
-  Pallet get pallet =>
-      Theme.of(this).extension<Pallet>() ??
-      (isDarkMode ? Pallet.dark : Pallet.light);
+  Pallet get pallet {
+    final themeData = Theme.of(this);
+    return themeData.extension<Pallet>() ??
+        (themeData.brightness == Brightness.dark ? Pallet.dark : Pallet.light);
+  }
 
   TextTheme get textTheme => Theme.of(this).textTheme;
 
@@ -25,12 +24,8 @@ extension ContextExt on BuildContext {
 
   Brightness get brightness => MediaQuery.of(this).platformBrightness;
 
-  bool get isDarkMode {
-    return switch (Cache.instance.themeModeNotifier.value) {
-      ThemeMode.system => MediaQuery.of(this).platformBrightness == Brightness.dark,
-      ThemeMode.dark => true,
-      _ => false,
-    };
-  }
-
+  /// Subscribes to [Theme.of] so any widget reading [isDarkMode] (or
+  /// [Colours] helpers backed by it) automatically rebuilds on theme changes,
+  /// including `const` subtrees that do not watch `currentThemeProvider`.
+  bool get isDarkMode => Theme.of(this).brightness == Brightness.dark;
 }
