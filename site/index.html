@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VenderVPN — a VPN with a face</title>
+<meta name="description" content="VenderVPN for Android. 500 MB free every day, Multi-CDN Clean IP Scanner, Cloudflare-safe TLS Fragment, your own V2Ray configs, and an orb that shows how your connection feels.">
+<meta name="theme-color" content="#F7F8FC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#06070B" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://site.sites-vender.flutterdevs.top/">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VenderVPN">
+<meta property="og:title" content="VenderVPN — a VPN with a face">
+<meta property="og:description" content="VenderVPN for Android. 500 MB free every day, Multi-CDN Clean IP Scanner, Cloudflare-safe TLS Fragment, your own V2Ray configs, and an orb that shows how your connection feels.">
+<meta property="og:url" content="https://site.sites-vender.flutterdevs.top/">
+<link rel="stylesheet" href="/assets/styles.css">
+<script>
+(function(){try{var t=localStorage.getItem('vv-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+</head>
+<body data-nav-mood="disconnected">
+
+<nav>
+  <div class="wrap nav-in">
+    <a class="brand" href="/" aria-label="VenderVPN home">
+      <canvas id="navOrb" aria-hidden="true"></canvas>
+      VenderVPN
+      <span class="brand-badge">Beta</span>
+    </a>
+    <div class="nav-links" aria-label="Primary navigation">
+      <a href="/" class="active" aria-current="page">Home</a>
+      <a href="/features/">Features</a>
+      <a href="/download/">Download</a>
+      <a href="/faq/">FAQ</a>
+      <a href="/support/">Support</a>
+    </div>
+    <div class="nav-right">
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle light and dark mode">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <a class="nav-cta" href="/download/">Download</a>
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileNav">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+    <a href="/" class="active" aria-current="page">Home</a>
+    <a href="/features/">Features</a>
+    <a href="/download/">Download</a>
+    <a href="/faq/">FAQ</a>
+    <a href="/support/">Support</a>
+    <a href="/privacy/">Privacy Policy</a>
+    <a href="/terms/">Terms of Service</a>
+  </div>
+</nav>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div class="eyebrow rv"><span class="pill mint"><span class="d"></span>500 MB free, every single day</span></div>
+      <h1 class="rv">A VPN with<br><span class="iri">a face.</span></h1>
+      <p class="lede rv">Meet the orb. It sleeps while you're offline, <b>strains</b> while it builds your tunnel, and <b>beams</b> the moment you're through. Go on, try it.</p>
+
+      <div class="stage">
+        <canvas id="heroOrb" role="img" aria-label="The VenderVPN orb mascot. Its face changes with the connection state."></canvas>
+        <div class="stage-hint" id="stageHint">tap the orb</div>
+      </div>
+
+      <div class="console rv" aria-live="polite">
+        <div class="console-top">
+          <span class="console-label">Session</span>
+          <span class="pill amber" id="heroPill"><span class="d"></span><span id="heroPillText">Disconnected</span></span>
+        </div>
+        <div class="timer-wrap"><canvas id="heroTimer" aria-label="Connection timer"></canvas></div>
+        <button class="connect-btn" id="connectBtn" type="button">Connect</button>
+        <button class="ghost" id="errorBtn" type="button">Pull the plug</button>
+      </div>
+
+      <div class="cta-row rv">
+        <a class="btn-primary" href="/download/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
+          Download APK
+        </a>
+        <a class="btn-secondary" href="/features/">Explore features</a>
+        <div class="store" aria-disabled="true" title="Coming soon">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 2.6c-.3.3-.4.7-.4 1.2v16.4c0 .5.1.9.4 1.2l9.3-9.4-9.3-9.4zm10.5 8.2 2.7-2.7L6.1 1.7c-.4-.2-.8-.3-1.1-.2l9.7 9.3zm0 2.4-9.7 9.3c.3.1.7 0 1.1-.2l11.3-6.4-2.7-2.7zm5.9-3.3-2.4-1.4-3 3 3 3 2.4-1.4c.9-.5.9-1.7 0-2.2z"/></svg>
+          <div><small>Coming soon</small><span>Google Play</span></div>
+        </div>
+        <div class="store" aria-disabled="true" title="Coming soon">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.7-1.8-3.3-1.8-1.4-.1-2.8.8-3.5.8s-1.8-.8-3-.8c-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 6.9 1.2 9.2.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-.9-2.6-3.6zM14.1 5.8c.6-.8 1.1-1.8.9-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1.1.1 2.1-.5 2.8-1.3z"/></svg>
+          <div><small>Coming soon</small><span>App Store</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="moods">
+    <div class="wrap">
+      <div class="sec-head center rv">
+        <div class="kicker">Four moods, one job</div>
+        <h2>It feels what your connection feels.</h2>
+        <p>No cryptic icons. The orb's face tells you the state of your tunnel at a glance, just like it does in the app.</p>
+      </div>
+      <div class="moods">
+        <div class="card mood rv"><canvas data-mood="sleep" aria-hidden="true"></canvas><span class="pill amber"><span class="d"></span>Disconnected</span><h3>Asleep</h3><p>Nothing's protected yet, so it naps. Floating Z's and all.</p></div>
+        <div class="card mood rv"><canvas data-mood="strain" aria-hidden="true"></canvas><span class="pill lilac"><span class="d"></span>Connecting</span><h3>Straining</h3><p>Squeezed eyes, gritted teeth, one bead of sweat. It's building your tunnel.</p></div>
+        <div class="card mood rv"><canvas data-mood="happy" aria-hidden="true"></canvas><span class="pill mint"><span class="d"></span>Connected</span><h3>Beaming</h3><p>Cool cyan glow, smiling eyes, rosy cheeks. You're through.</p></div>
+        <div class="card mood rv"><canvas data-mood="angry" aria-hidden="true"></canvas><span class="pill rose"><span class="d"></span>Failed</span><h3>Furious</h3><p>When a node refuses, it glares and shakes. You'll know right away.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="features">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <div class="kicker">Inside the app</div>
+        <h2>Soft on the eyes.<br>Straight with the numbers.</h2>
+        <p>Built on Xray-core with anti-censorship tools tuned for tough networks, without cluttering the interface.</p>
+      </div>
+
+      <div class="bento">
+        <div class="card tile span-4 rv">
+          <span class="pill mint tag"><span class="d"></span>Daily allowance</span>
+          <h3>500 MB free. Every day.</h3>
+          <p>Cloud nodes come with a fresh daily allowance for your device. The meter on the home screen shows exactly how much is left and resets every night at midnight Tehran time.</p>
+          <div class="tile-visual">
+            <canvas id="mxQuota" aria-label="500 MB"></canvas>
+            <div class="quota"><i></i></div>
+            <div class="quota-meta"><span>Used today</span><span>Resets daily</span></div>
+          </div>
+        </div>
+
+        <div class="card tile span-2 rv">
+          <span class="pill amber tag"><span class="d"></span>Bonus</span>
+          <h3>Need more? Watch one ad.</h3>
+          <p>A single rewarded ad tops up your cloud balance with another 500 MB, verified server-side.</p>
+          <div class="tile-visual bonus-stack">
+            <div class="bonus-row"><span>Daily free</span><span class="pill mint">500 MB</span></div>
+            <div class="bonus-row"><span>Ad bonus</span><span class="pill lilac">+500 MB</span></div>
+          </div>
+        </div>
+
+        <div class="card tile span-3 rv">
+          <span class="pill lilac tag"><span class="d"></span>Live</span>
+          <h3>Live, honest numbers.</h3>
+          <p>Speed in the app's dot-matrix type, your real IP next to your tunnel IP, real ping, and a live traffic sparkline.</p>
+          <div class="tile-visual">
+            <div class="status" aria-hidden="true">
+              <div class="status-row">
+                <div class="flag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 2.6 15.2 0 18M12 3c-2.6 2.8-2.6 15.2 0 18"/></svg></div>
+                <div class="status-id"><b>Connected tunnel</b><small>Connected IP: 203.0.113.24</small></div>
+                <div class="status-speed"><canvas id="mxSpeed"></canvas><small id="upLine">&uarr; 0.8 MB/S &bull; 1.20 GB</small></div>
+              </div>
+              <div class="route"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.6"/></svg><span>Real IP: 198.51.100.7 &rarr; Route: 203.0.113.24</span></div>
+              <div class="status-bottom">
+                <div class="live"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>42 ms <small id="downLine">&darr; 1.20 GB</small></div>
+                <canvas class="spark" id="spark"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card tile span-3 rv">
+          <span class="pill mint tag"><span class="d"></span>CDN Clean IP Scanner</span>
+          <h3>The cleanest edge, picked for you.</h3>
+          <p>3-stage Cloudflare, Gcore, and Fastly clean-IP scanner with real tunnel &amp; throughput verification—plus automatic fastest-node ranking.</p>
+          <div class="tile-visual nodes" aria-hidden="true">
+            <div class="node best"><span class="n-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><span class="grow">Cloudflare Clean Edge<small>Stage 3 verified &middot; Wi-Fi cache</small></span><span class="pill mint">38 ms</span></div>
+            <div class="node"><span class="n-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg></span><span class="grow">Cloud node 2<small>Auto-fallback ready</small></span><span class="pill amber">84 ms</span></div>
+            <div class="node"><span class="n-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/></svg></span><span class="grow">My VLESS Server<small>Imported &middot; Unlimited</small></span><span class="pill lilac">112 ms</span></div>
+          </div>
+        </div>
+
+        <div class="card tile span-3 rv">
+          <span class="pill lilac tag"><span class="d"></span>Your configs &amp; anti-DPI</span>
+          <h3>Cloud nodes, or bring your own.</h3>
+          <p>Paste VLESS, VMess, Trojan, Shadowsocks, or subscription links—or scan a QR code. Pair with TCP 1-3 TLS Fragment, Direct Iran Routing, and Per-App Proxy. Your own configs never touch cloud quota.</p>
+          <div class="tile-visual">
+            <div class="import">
+              <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3M21 14v7h-7"/></svg>Scan QR</span>
+              <span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg>Paste link</span>
+              <span class="chip">TLS Fragment</span>
+              <span class="chip">Split Tunnel</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card tile span-3 rv">
+          <span class="pill amber tag"><span class="d"></span>Themes</span>
+          <h3>Luminous by day. Obsidian by night.</h3>
+          <p>Instant light and dark theme switching with the same iridescent orb in both.</p>
+          <div class="tile-visual themes">
+            <div class="mini l"><canvas data-mood="happy" data-dark="0" aria-hidden="true"></canvas><b>Light</b></div>
+            <div class="mini d"><canvas data-mood="happy" data-dark="1" aria-hidden="true"></canvas><b>Dark</b></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cta-row rv" style="margin-top:34px">
+        <a class="btn-secondary" href="/features/">See all features &amp; technical specs &rarr;</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="install">
+    <div class="wrap">
+      <div class="sec-head rv">
+        <div class="kicker">Install in a minute</div>
+        <h2>Three steps to a happy orb.</h2>
+      </div>
+      <div class="steps">
+        <div class="card step rv"><div class="num">1</div><h3>Download the APK</h3><p>Grab the signed Android release directly from our <a href="/download/" style="color:var(--violet);font-weight:700">Download page</a>.</p></div>
+        <div class="card step rv"><div class="num">2</div><h3>Allow the install</h3><p>If Android asks, allow your browser to install apps. You only confirm this once.</p></div>
+        <div class="card step rv"><div class="num">3</div><h3>Open and connect</h3><p>Pick a cloud node or import your own config, tap Connect, and watch the orb wake up.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="card download rv">
+        <canvas id="dlOrb" aria-hidden="true"></canvas>
+        <h2>Make it smile.</h2>
+        <p>VenderVPN is free on Android today. Google Play and the App Store are on the way.</p>
+        <div class="cta-row">
+          <a class="btn-primary" href="https://github.com/Omidbabadi/vendervpn/releases/download/v1.0.0-beta.1-test/VenderVPN-arm64-v8a-test-release.apk" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>
+            Download APK for Android
+          </a>
+          <a class="btn-secondary" href="/download/">Checksums &amp; Mirror</a>
+          <div class="store" aria-disabled="true" title="Coming soon">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 2.6c-.3.3-.4.7-.4 1.2v16.4c0 .5.1.9.4 1.2l9.3-9.4-9.3-9.4zm10.5 8.2 2.7-2.7L6.1 1.7c-.4-.2-.8-.3-1.1-.2l9.7 9.3zm0 2.4-9.7 9.3c.3.1.7 0 1.1-.2l11.3-6.4-2.7-2.7zm5.9-3.3-2.4-1.4-3 3 3 3 2.4-1.4c.9-.5.9-1.7 0-2.2z"/></svg>
+          <div><small>Coming soon</small><span>Google Play</span></div>
+        </div>
+          <div class="store" aria-disabled="true" title="Coming soon">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.7-1.8-3.3-1.8-1.4-.1-2.8.8-3.5.8s-1.8-.8-3-.8c-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 6.9 1.2 9.2.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.8 3-.8s1.8.8 3 .7c1.3 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-.9-2.6-3.6zM14.1 5.8c.6-.8 1.1-1.8.9-2.9-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.8 1.1.1 2.1-.5 2.8-1.3z"/></svg>
+          <div><small>Coming soon</small><span>App Store</span></div>
+        </div>
+        </div>
+        <p class="fine">Android 7.0+ (arm64-v8a) &middot; Signed for seamless in-place updates &middot; <a href="/privacy/" style="text-decoration:underline">Zero-log Privacy Policy</a></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="/">VenderVPN</a>
+        <p>Fast, anti-censorship V2Ray &amp; Xray VPN for Android. 500 MB free cloud allowance every day, unlimited local configs, and a live orb that shows how your tunnel feels.</p>
+      </div>
+      <div class="foot-col">
+        <h4>Product</h4>
+        <a href="/features/">Features</a>
+        <a href="/download/">Download APK</a>
+        <a href="/faq/">FAQ</a>
+      </div>
+      <div class="foot-col">
+        <h4>Resources</h4>
+        <a href="/support/">Support &amp; Troubleshooting</a>
+        <a href="/support/#data-deletion">Data Deletion</a>
+        <a href="https://github.com/Omidbabadi/vendervpn/issues" target="_blank" rel="noopener">Report an Issue</a>
+      </div>
+      <div class="foot-col">
+        <h4>Legal</h4>
+        <a href="/privacy/">Privacy Policy</a>
+        <a href="/terms/">Terms of Service</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>&copy; <span data-year>2026</span> VenderVPN. All rights reserved.</span>
+      <span>Built for Android &middot; Xray-core powered</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/site.js" defer></script>
+</body>
+</html>
