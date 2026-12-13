@@ -1,0 +1,59 @@
+name: Deploy VenderVPN Website
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'site/**'
+      - 'scripts/deploy-site.mjs'
+      - '.github/workflows/deploy-site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Validate & Deploy Site to Appwrite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate static site (JS syntax, internal links, RTL)
+        run: node scripts/deploy-site.mjs --validate-only
+
+      - name: Verify APPWRITE_API_KEY secret is configured
+        env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: |
+          if [ -z "$APPWRITE_API_KEY" ]; then
+            echo "::error::Missing APPWRITE_API_KEY secret. Add it in Settings -> Secrets and variables -> Actions (scopes: sites.read, sites.write)."
+            exit 1
+          fi
+
+      - name: Install node-appwrite SDK
+        run: |
+          mkdir -p /tmp/aw-deploy
+          npm --prefix /tmp/aw-deploy init -y >/dev/null 2>&1
+          npm --prefix /tmp/aw-deploy install --no-audit --no-fund node-appwrite@32.1.0
+
+      - name: Deploy site to Appwrite & verify live routes
+        env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+          APPWRITE_ENDPOINT: ${{ vars.APPWRITE_ENDPOINT || 'https://vender.flutterdevs.top/v1' }}
+          APPWRITE_PROJECT_ID: ${{ vars.APPWRITE_PROJECT_ID || '6b07171100033f5027f4' }}
+          APPWRITE_SITE_ID: ${{ vars.APPWRITE_SITE_ID || '6b09d7cd0007176c54c2' }}
+          SITE_LIVE_URL: ${{ vars.SITE_LIVE_URL || 'https://site.sites-vender.flutterdevs.top' }}
+          APPWRITE_SDK_PKG: /tmp/aw-deploy/package.json
+        run: node scripts/deploy-site.mjs
