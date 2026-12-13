@@ -201,7 +201,7 @@ abstract final class V2rayConfigPatcher {
           r is Map &&
           r['outboundTag'] == 'direct' &&
           r['domain'] is List &&
-          (r['domain'] as List).contains('geosite:ir'),
+          (r['domain'] as List).contains('geosite:category-ir'),
     );
     final hasIranIpRule = existingRules.any(
       (r) =>
@@ -216,9 +216,8 @@ abstract final class V2rayConfigPatcher {
         <String, dynamic>{
           'type': 'field',
           'domain': <String>[
-            'geosite:ir',
             'geosite:category-ir',
-            r'regexp:.*\.ir$',
+            'domain:ir',
           ],
           'outboundTag': 'direct',
         },

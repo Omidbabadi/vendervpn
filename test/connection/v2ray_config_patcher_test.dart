@@ -102,11 +102,11 @@ void main() {
       expect(
         domainRule['domain'],
         equals(<String>[
-          'geosite:ir',
           'geosite:category-ir',
-          r'regexp:.*\.ir$',
+          'domain:ir',
         ]),
       );
+      expect(domainRule['domain'], isNot(contains('geosite:ir')));
 
       final ipRule = rules[1] as Map<String, dynamic>;
       expect(ipRule['outboundTag'], 'direct');
