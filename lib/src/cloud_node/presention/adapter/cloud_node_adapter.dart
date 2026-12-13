@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
+import 'package:vendervpn/src/cloud_node/data/datasrc/cloud_node_local_datasrc.dart';
 import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/domain/entities/local_quota_ledger.dart';
 import 'package:vendervpn/src/cloud_node/domain/usecase/add_test_reward_bonus.dart';
 import 'package:vendervpn/src/cloud_node/domain/usecase/ensure_cloud_node_profile.dart';
 import 'package:vendervpn/src/cloud_node/domain/usecase/get_cached_cloud_node_profile.dart';
@@ -29,6 +31,12 @@ enum RewardBonusError {
   failed,
 }
 
+/// Clock provider for [CloudNodeAdapter] so Tehran midnight quota rollovers
+/// are deterministic in tests.
+final cloudNodeClockProvider = Provider<DateTime Function()>(
+  (_) => DateTime.now,
+);
+
 final cloudNodeProvider =
     NotifierProvider<CloudNodeAdapter, CloudNodeProfile>(CloudNodeAdapter.new);
 
@@ -45,6 +53,9 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
   late ReprovisionCloudNode _reprovision;
   late AddTestRewardBonus _addTestRewardBonus;
   late GetCloudNodeUserId _getUserId;
+  CloudNodeLocalDatasrc? _localDatasrc;
+  late DateTime Function() _clock;
+  late LocalQuotaLedger _ledger;
 
   Timer? _refreshTimer;
 
@@ -55,12 +66,32 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
     _reprovision = sl<ReprovisionCloudNode>();
     _addTestRewardBonus = sl<AddTestRewardBonus>();
     _getUserId = sl<GetCloudNodeUserId>();
+    _localDatasrc =
+        sl.isRegistered<CloudNodeLocalDatasrc>()
+            ? sl<CloudNodeLocalDatasrc>()
+            : null;
+    _clock = ref.read(cloudNodeClockProvider);
+
+    final now = _clock();
+    final storedLedger = _localDatasrc?.dailyUsageLedger;
+    _ledger = storedLedger ?? LocalQuotaLedger.empty(now);
 
     ref.onDispose(() => _refreshTimer?.cancel());
     _refreshTimer?.cancel();
     _refreshTimer = Timer.periodic(_refreshInterval, (_) => unawaited(refresh()));
     Future.microtask(refresh);
-    return _getCachedProfile.call();
+
+    final cached = _getCachedProfile.call();
+    final reconciled = _ledger.reconcileServer(
+      cached,
+      now: now,
+      userId: _localDatasrc?.boundUserId,
+    );
+    _ledger = reconciled.ledger;
+    if (storedLedger != null && reconciled.ledger != storedLedger) {
+      unawaited(_persistLedger(_ledger));
+    }
+    return reconciled.profile;
   }
 
   /// Ensures a current profile is loaded, provisioning only if needed.
@@ -72,15 +103,26 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
   /// Signed-in Appwrite user ID for AdMob Server-Side Verification (SSV).
   Future<String?> getUserId() => _getUserId.call();
 
-  /// Counts traffic a cloud session has used since the last server sync, so
-  /// the quota meter keeps moving between the periodic refreshes instead of
-  /// jumping only every [_refreshInterval]. Display-only: never persisted,
-  /// and overwritten by the next [refresh]/[forceReprovision].
+  /// Counts traffic a cloud session has used since the last server sync and
+  /// persists the monotonic high-water mark for the current Tehran quota day
+  /// so disconnect/periodic refreshes cannot wipe usage back to a stale or
+  /// fallback server value.
   void addLocalUsage(int bytes) {
     if (!ref.mounted || bytes <= 0) return;
     final profile = state;
     if (!profile.isKnown) return;
-    state = profile.withRemainingBytes(profile.remainingBytes - bytes);
+    final updated = _ledger.recordDelta(
+      profile,
+      bytes,
+      now: _clock(),
+      userId: _localDatasrc?.boundUserId,
+    );
+    final ledgerChanged = updated.ledger != _ledger;
+    _ledger = updated.ledger;
+    state = updated.profile;
+    if (ledgerChanged) {
+      unawaited(_persistLedger(_ledger));
+    }
   }
 
   /// Debug-only test bonus endpoint (`POST /bonus`). In production, bonuses
@@ -98,7 +140,7 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
         };
       },
       (profile) {
-        if (ref.mounted) state = profile;
+        _applyProfile(profile);
         return null;
       },
     );
@@ -118,10 +160,34 @@ class CloudNodeAdapter extends Notifier<CloudNodeProfile> {
         return false;
       },
       (profile) {
-        if (!ref.mounted) return true;
-        state = profile;
+        _applyProfile(profile);
         return true;
       },
     );
+  }
+
+  void _applyProfile(CloudNodeProfile serverProfile) {
+    if (!ref.mounted) return;
+    final reconciled = _ledger.reconcileServer(
+      serverProfile,
+      now: _clock(),
+      userId: _localDatasrc?.boundUserId,
+    );
+    final ledgerChanged = reconciled.ledger != _ledger;
+    _ledger = reconciled.ledger;
+    state = reconciled.profile;
+    if (ledgerChanged) {
+      unawaited(_persistLedger(_ledger));
+    }
+  }
+
+  Future<void> _persistLedger(LocalQuotaLedger ledger) async {
+    final local = _localDatasrc;
+    if (local == null) return;
+    try {
+      await local.saveDailyUsageLedger(ledger);
+    } catch (e) {
+      appLog('Failed to persist daily quota ledger: $e');
+    }
   }
 }

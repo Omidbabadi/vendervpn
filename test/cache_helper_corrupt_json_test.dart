@@ -11,6 +11,7 @@ void main() {
     test('returns null for corrupt map entries instead of throwing', () async {
       SharedPreferences.setMockInitialValues({
         'cloud_node_profile': '{not valid json',
+        'cloud_daily_usage_ledger': '{broken ledger',
         'cloud_quota_snapshot_v2': '["list_instead_of_map"]',
         'cloud_usage_outbox': '12345',
         'cloud_usage_quota': '{{{broken',
@@ -20,6 +21,7 @@ void main() {
       final cache = CacheHelper(prefs);
 
       expect(cache.cloudNodeProfile, isNull);
+      expect(cache.cloudDailyUsageLedger, isNull);
       expect(cache.cloudQuotaSnapshot, isNull);
       expect(cache.cloudUsageOutbox, isNull);
       expect(cache.cloudUsageQuota, isNull);

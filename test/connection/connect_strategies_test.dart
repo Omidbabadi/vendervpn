@@ -169,6 +169,23 @@ void main() {
       expect(host.stops, 0);
     });
 
+    test('disconnect refresh does not reset locally counted quota', () async {
+      container.read(cloudNodeProvider);
+      await settle();
+      strategies.cloud.onConnected(host);
+      host.report(250);
+      await settle();
+      expect(container.read(cloudNodeProvider).remainingBytes, 750);
+
+      // Disconnect triggers onStopping() + onStopped() -> cloudNode.refresh().
+      // Even when the server still reports 1000 remaining (fallback or cron
+      // lag), remainingBytes stays at 750 instead of jumping back to 1000.
+      strategies.cloud.onStopping();
+      strategies.cloud.onStopped();
+      await settle();
+      expect(container.read(cloudNodeProvider).remainingBytes, 750);
+    });
+
     test('stop the tunnel once the quota is used up', () async {
       container.read(cloudNodeProvider);
       await settle();

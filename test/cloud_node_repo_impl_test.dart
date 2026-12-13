@@ -7,6 +7,7 @@ import 'package:vendervpn/src/cloud_node/data/datasrc/cloud_node_local_datasrc.d
 import 'package:vendervpn/src/cloud_node/data/datasrc/cloud_node_remote_datasrc.dart';
 import 'package:vendervpn/src/cloud_node/data/repo/cloud_node_repo_impl.dart';
 import 'package:vendervpn/src/cloud_node/domain/entities/cloud_node_profile.dart';
+import 'package:vendervpn/src/cloud_node/domain/entities/local_quota_ledger.dart';
 
 class _InMemoryCloudLocal implements CloudNodeLocalDatasrc {
   _InMemoryCloudLocal();
@@ -18,6 +19,9 @@ class _InMemoryCloudLocal implements CloudNodeLocalDatasrc {
   String? boundUserId;
 
   @override
+  LocalQuotaLedger? dailyUsageLedger;
+
+  @override
   Future<void> saveSnapshot(CloudNodeProfile profile) async {
     snapshot = profile;
   }
@@ -25,6 +29,11 @@ class _InMemoryCloudLocal implements CloudNodeLocalDatasrc {
   @override
   Future<void> saveBoundUserId(String? userId) async {
     boundUserId = userId;
+  }
+
+  @override
+  Future<void> saveDailyUsageLedger(LocalQuotaLedger? ledger) async {
+    dailyUsageLedger = ledger;
   }
 }
 

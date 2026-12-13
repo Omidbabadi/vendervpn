@@ -55,6 +55,10 @@ class CacheHelper {
   /// reinstall (new anonymous user) doesn't reuse another user's profile.
   static const _cloudNodeBoundUserId = 'cloud_node_bound_user_id';
 
+  /// Client-side high-water mark of cloud quota used in the current Tehran
+  /// day (`tehranDay`, `usedBytes`, `lastServerResetAt`, `boundUserId`).
+  static const _cloudDailyUsageLedger = 'cloud_daily_usage_ledger';
+
   /// Winning IP per CDN provider from the Multi-CDN Clean IP Scanner
   /// (`cdn_scanner`), keyed by provider id. Each entry carries its own
   /// timestamp; the scanner enforces the 45-minute TTL.
@@ -131,6 +135,17 @@ class CacheHelper {
       await _pref.remove(_cloudNodeBoundUserId);
     } else {
       await _pref.setString(_cloudNodeBoundUserId, userId);
+    }
+  }
+
+  Map<String, dynamic>? get cloudDailyUsageLedger =>
+      _readMap(_cloudDailyUsageLedger);
+
+  Future<void> cacheCloudDailyUsageLedger(Map<String, dynamic>? ledger) async {
+    if (ledger == null) {
+      await _pref.remove(_cloudDailyUsageLedger);
+    } else {
+      await _pref.setString(_cloudDailyUsageLedger, json.encode(ledger));
     }
   }
 
