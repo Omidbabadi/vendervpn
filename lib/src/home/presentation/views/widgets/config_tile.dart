@@ -16,6 +16,8 @@ import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/config_editor/presentation/views/config_editor_view.dart';
 import 'package:vendervpn/src/connection/presention/adapter/ping_nodes_provider.dart';
 
+enum _NodeTileAction { ping, copy, edit, delete }
+
 class ConfigTile extends ConsumerWidget {
   const ConfigTile({
     super.key,
@@ -23,12 +25,14 @@ class ConfigTile extends ConsumerWidget {
     required this.isConnected,
     this.isLocal = false,
     this.isFastest = false,
+    this.showSubscriptionBadge = true,
   });
 
   final Config config;
   final bool isConnected;
   final bool isLocal;
   final bool isFastest;
+  final bool showSubscriptionBadge;
 
   String _subscriptionBadgeLabel(WidgetRef ref, String importedFrom) {
     final suffix = importedFrom.substring(4);
@@ -65,6 +69,36 @@ class ConfigTile extends ConsumerWidget {
     } finally {
       ref.read(pingingNodeIdsProvider.notifier).setPinging(config.id, false);
     }
+  }
+
+  void _copyUri(BuildContext context, AppLocalizations l10n) {
+    if (config.uri.isEmpty) return;
+    HapticFeedback.lightImpact();
+    Clipboard.setData(ClipboardData(text: config.uri));
+    CoreUtils.showSnackBar(
+      context,
+      false,
+      title: l10n.succesful,
+      message: config.remark,
+    );
+  }
+
+  void _openEditor(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool isSelected,
+  ) {
+    if (isConnected && isSelected) {
+      CoreUtils.showSnackBar(
+        context,
+        true,
+        title: l10n.tunnel_active_title,
+        message: l10n.tunnel_active_msg,
+      );
+      return;
+    }
+    HapticFeedback.selectionClick();
+    context.push(ConfigEditorView.path, extra: config);
   }
 
   Future<void> _deleteWithUndo(
@@ -147,12 +181,12 @@ class ConfigTile extends ConsumerWidget {
         ref.read(currentConfigProvider.notifier).setCurrentConfig(config);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
+        duration: const Duration(milliseconds: 200),
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 4, 7),
         decoration: BoxDecoration(
           color: surfaceColor,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(15),
           border: Border.all(
             color:
                 isSelected
@@ -164,11 +198,11 @@ class ConfigTile extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            // Country Flag Avatar
+            // Compact Country Flag Avatar
             Container(
-              width: 44,
-              height: 44,
-              padding: const EdgeInsets.all(2),
+              width: 32,
+              height: 32,
+              padding: const EdgeInsets.all(1.5),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: Colours.softChipBg(context),
@@ -184,45 +218,46 @@ class ConfigTile extends ConsumerWidget {
                       ? CoreUtils.getCountryFlag(config.country!)
                       : Icon(
                         Icons.public_rounded,
-                        size: 20,
+                        size: 16,
                         color: textColor.withValues(alpha: 0.65),
                       ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 9),
 
             // Node Remark + Protocol Badge & Host/IP
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     config.remark,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13,
                       fontWeight:
                           isSelected ? FontWeight.w700 : FontWeight.w600,
                       color: textColor,
-                      letterSpacing: -0.2,
+                      letterSpacing: -0.15,
                     ),
                   ),
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 2.5),
                   Row(
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
+                          horizontal: 5,
+                          vertical: 1,
                         ),
                         decoration: BoxDecoration(
                           color: Colours.softChipBg(context),
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(
                           protocol,
                           style: TextStyle(
-                            fontSize: 9.5,
+                            fontSize: 9,
                             fontWeight: FontWeight.w700,
                             color:
                                 isSelected
@@ -231,58 +266,63 @@ class ConfigTile extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      if (config.importedFrom.startsWith('sub:')) ...[
-                        const SizedBox(width: 5),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colours.pastelLilacBg,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            _subscriptionBadgeLabel(ref, config.importedFrom),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colours.pastelLilacFg,
+                      if (showSubscriptionBadge &&
+                          config.importedFrom.startsWith('sub:')) ...[
+                        const SizedBox(width: 4),
+                        Flexible(
+                          flex: 0,
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 72),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colours.pastelLilacBg,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              _subscriptionBadgeLabel(ref, config.importedFrom),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: Colours.pastelLilacFg,
+                              ),
                             ),
                           ),
                         ),
                       ],
                       if (isFastest && ping > 0) ...[
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 4),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+                            horizontal: 5,
+                            vertical: 1,
                           ),
                           decoration: BoxDecoration(
                             color: Colours.pastelMintBg,
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(5),
                           ),
                           child: Text(
                             l10n.fastest_badge,
                             style: const TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 9,
                               fontWeight: FontWeight.w800,
                               color: Colours.pastelMintFg,
                             ),
                           ),
                         ),
                       ],
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Expanded(
                         child: Text(
                           '${config.address}:${config.port}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 10.5,
                             color: Colours.subtitleGrey,
                             fontWeight: FontWeight.w500,
                           ),
@@ -295,7 +335,7 @@ class ConfigTile extends ConsumerWidget {
             ),
             const SizedBox(width: 4),
 
-            // Ping Latency Pill (Dot-Matrix numbers)
+            // Compact Ping Latency Pill
             Semantics(
               button: true,
               label: l10n.node_ping_action,
@@ -306,15 +346,15 @@ class ConfigTile extends ConsumerWidget {
                   onTap: () => _testPing(ref),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
+                      minWidth: 34,
+                      minHeight: 34,
                     ),
                     child: Center(
                       widthFactor: 1.0,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+                          horizontal: 7,
+                          vertical: 4,
                         ),
                         decoration: BoxDecoration(
                           color:
@@ -328,10 +368,10 @@ class ConfigTile extends ConsumerWidget {
                         child:
                             isPinging
                                 ? const SizedBox(
-                                  width: 13,
-                                  height: 13,
+                                  width: 12,
+                                  height: 12,
                                   child: CircularProgressIndicator(
-                                    strokeWidth: 1.8,
+                                    strokeWidth: 1.7,
                                     color: Colours.orbViolet,
                                   ),
                                 )
@@ -341,19 +381,19 @@ class ConfigTile extends ConsumerWidget {
                                   children: [
                                     DotMatrixText(
                                       text: '$ping',
-                                      dotSize: 1.6,
-                                      dotSpacing: 0.7,
-                                      charSpacing: 2.5,
+                                      dotSize: 1.4,
+                                      dotSpacing: 0.6,
+                                      charSpacing: 2.0,
                                       activeColor:
                                           ping < 350
                                               ? Colours.pastelMintFg
                                               : Colours.pastelAmberFg,
                                     ),
-                                    const SizedBox(width: 3),
+                                    const SizedBox(width: 2.5),
                                     Text(
                                       'ms',
                                       style: TextStyle(
-                                        fontSize: 9.5,
+                                        fontSize: 9,
                                         fontWeight: FontWeight.w700,
                                         color:
                                             ping < 350
@@ -365,7 +405,7 @@ class ConfigTile extends ConsumerWidget {
                                 )
                                 : const Icon(
                                   Icons.network_check_rounded,
-                                  size: 15,
+                                  size: 14,
                                   color: Colours.subtitleGrey,
                                 ),
                       ),
@@ -375,81 +415,131 @@ class ConfigTile extends ConsumerWidget {
               ),
             ),
 
-            // Edit + delete actions for Local Nodes (>=44x44 hit targets)
-            if (isLocal) ...[
-              Semantics(
-                button: true,
-                label: l10n.node_edit_action,
-                child: Tooltip(
-                  message: l10n.node_edit_action,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      if (isConnected && isSelected) {
-                        CoreUtils.showSnackBar(
-                          context,
-                          true,
-                          title: l10n.tunnel_active_title,
-                          message: l10n.tunnel_active_msg,
-                        );
-                        return;
-                      }
-                      HapticFeedback.selectionClick();
-                      context.push(ConfigEditorView.path, extra: config);
-                    },
-                    child: SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: Colours.softChipBg(context),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.edit_outlined,
-                            size: 16,
-                            color: Colours.orbViolet,
-                          ),
-                        ),
-                      ),
-                    ),
+            // Single Dropdown Menu for Local Node actions
+            if (isLocal)
+              PopupMenuButton<_NodeTileAction>(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 148),
+                color: surfaceColor,
+                elevation: 6,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: Colours.subtleBorder(context)),
+                ),
+                icon: SizedBox(
+                  width: 30,
+                  height: 34,
+                  child: Icon(
+                    Icons.more_vert_rounded,
+                    size: 18,
+                    color: textColor.withValues(alpha: 0.65),
                   ),
                 ),
-              ),
-              Semantics(
-                button: true,
-                label: l10n.node_delete_action,
-                child: Tooltip(
-                  message: l10n.node_delete_action,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _deleteWithUndo(context, ref, l10n, isSelected),
-                    child: SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: Colours.pastelRoseBg.withValues(alpha: 0.7),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 16,
-                            color: Colours.pastelRoseFg,
-                          ),
+                onSelected: (action) {
+                  switch (action) {
+                    case _NodeTileAction.ping:
+                      _testPing(ref);
+                    case _NodeTileAction.copy:
+                      _copyUri(context, l10n);
+                    case _NodeTileAction.edit:
+                      _openEditor(context, l10n, isSelected);
+                    case _NodeTileAction.delete:
+                      _deleteWithUndo(context, ref, l10n, isSelected);
+                  }
+                },
+                itemBuilder:
+                    (_) => [
+                      PopupMenuItem<_NodeTileAction>(
+                        value: _NodeTileAction.ping,
+                        height: 38,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.network_check_rounded,
+                              size: 16,
+                              color: Colours.orbEmerald,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              l10n.node_ping_action,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: textColor,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ),
-                ),
+                      if (config.uri.isNotEmpty)
+                        PopupMenuItem<_NodeTileAction>(
+                          value: _NodeTileAction.copy,
+                          height: 38,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.copy_rounded,
+                                size: 15,
+                                color: textColor.withValues(alpha: 0.75),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                l10n.logs_copy,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: textColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      PopupMenuItem<_NodeTileAction>(
+                        value: _NodeTileAction.edit,
+                        height: 38,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: Colours.orbViolet,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              l10n.node_edit_action,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: textColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem<_NodeTileAction>(
+                        value: _NodeTileAction.delete,
+                        height: 38,
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 16,
+                              color: Colours.pastelRoseFg,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              l10n.node_delete_action,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colours.pastelRoseFg,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
               ),
-            ],
           ],
         ),
       ),

@@ -70,7 +70,9 @@ class LocalNodesGroupedList extends ConsumerWidget {
 
     final filteredConfigs =
         isFiltering
-            ? localConfigs.where((c) => _matchesQuery(c, normalizedQuery)).toList()
+            ? localConfigs
+                .where((c) => _matchesQuery(c, normalizedQuery))
+                .toList()
             : localConfigs;
     final fastestId = _fastestNodeId(filteredConfigs);
 
@@ -103,12 +105,7 @@ class LocalNodesGroupedList extends ConsumerWidget {
           ...(subGroups[legacyNameKey] ?? const <Config>[]),
       ]);
       if (isFiltering && nodes.isEmpty) continue;
-      groupEntries.add((
-        key: idKey,
-        name: sub.name,
-        sub: sub,
-        nodes: nodes,
-      ));
+      groupEntries.add((key: idKey, name: sub.name, sub: sub, nodes: nodes));
     }
 
     for (final entry in subGroups.entries) {
@@ -155,7 +152,7 @@ class LocalNodesGroupedList extends ConsumerWidget {
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.only(bottom: 120),
+      padding: const EdgeInsets.only(bottom: 104),
       children: [
         // ─── Expandable Subscription Groups ───
         for (final group in groupEntries)
@@ -174,19 +171,19 @@ class LocalNodesGroupedList extends ConsumerWidget {
         if (sortedDirectNodes.isNotEmpty) ...[
           if (groupEntries.isNotEmpty)
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 10),
+              padding: const EdgeInsetsDirectional.fromSTEB(4, 2, 4, 6),
               child: Row(
                 children: [
                   const Icon(
                     Icons.link_rounded,
-                    size: 14,
+                    size: 13,
                     color: Colours.subtitleGrey,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Text(
                     '${l10n.direct_imports} (${sortedDirectNodes.length})',
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: Colours.subtitleGrey,
                     ),

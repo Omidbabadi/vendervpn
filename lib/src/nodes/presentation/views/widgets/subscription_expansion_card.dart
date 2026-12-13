@@ -12,6 +12,8 @@ import '../../../../../core/res/styles/colors.dart';
 import '../../../../../core/utils/core_utils.dart';
 import '../../../../home/presentation/views/widgets/config_tile.dart';
 
+enum _SubCardAction { refresh, copyUrl, delete }
+
 class SubscriptionExpansionCard extends ConsumerWidget {
   const SubscriptionExpansionCard({
     super.key,
@@ -34,6 +36,71 @@ class SubscriptionExpansionCard extends ConsumerWidget {
   final Color surfaceColor;
   final Color textColor;
 
+  Future<void> _refreshSubscription(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    bool isRefreshing,
+  ) async {
+    if (subscription == null || isRefreshing) return;
+    HapticFeedback.lightImpact();
+    final sub = subscription!;
+    final uiNotifier = ref.read(nodesViewUiStateProvider.notifier);
+    final localConfigsNotifier = ref.read(localConfigsListProvider.notifier);
+    uiNotifier.setSubRefreshing(sub.id, true);
+    try {
+      final count = await localConfigsNotifier.refreshSubscription(sub);
+      if (!context.mounted) return;
+      CoreUtils.showSnackBar(
+        context,
+        false,
+        title: l10n.subscription_updated_title,
+        message: '${sub.name} ($count)',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      CoreUtils.showSnackBar(
+        context,
+        true,
+        title: l10n.sync_failed_title,
+        message: e.toString(),
+      );
+    } finally {
+      uiNotifier.setSubRefreshing(sub.id, false);
+    }
+  }
+
+  void _copySubscriptionUrl(BuildContext context, AppLocalizations l10n) {
+    if (subscription == null || subscription!.url.isEmpty) return;
+    HapticFeedback.lightImpact();
+    Clipboard.setData(ClipboardData(text: subscription!.url));
+    CoreUtils.showSnackBar(
+      context,
+      false,
+      title: l10n.succesful,
+      message: subscription!.url,
+    );
+  }
+
+  Future<void> _deleteSubscription(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) async {
+    if (subscription == null) return;
+    HapticFeedback.lightImpact();
+    final sub = subscription!;
+    final localConfigsNotifier = ref.read(localConfigsListProvider.notifier);
+    await localConfigsNotifier.removeSubscriptionAndNodes(sub);
+    if (!context.mounted) return;
+    CoreUtils.showSnackBar(
+      context,
+      false,
+      title: l10n.subscription_removed_title,
+      message: sub.name,
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -54,20 +121,20 @@ class SubscriptionExpansionCard extends ConsumerWidget {
     final userInfo = subscription?.userInfo;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      margin: const EdgeInsets.only(bottom: 12),
+      duration: const Duration(milliseconds: 200),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: surfaceColor,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(17),
         border: Border.all(color: Colours.subtleBorder(context)),
         boxShadow: Colours.softCardShadow(context),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ─── Expandable Group Header ───
+          // ─── Compact Expandable Group Header ───
           InkWell(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(17),
             onTap: () {
               HapticFeedback.selectionClick();
               ref
@@ -75,29 +142,42 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                   .toggleSubExpanded(groupKey);
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
                       Container(
-                        width: 38,
-                        height: 38,
+                        width: 30,
+                        height: 30,
                         decoration: BoxDecoration(
                           color: Colours.pastelLilacBg,
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Icon(
-                          Icons.rss_feed_rounded,
-                          size: 18,
-                          color: Colours.pastelLilacFg,
+                        child: Center(
+                          child:
+                              isRefreshing
+                                  ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                      color: Colours.pastelLilacFg,
+                                    ),
+                                  )
+                                  : const Icon(
+                                    Icons.rss_feed_rounded,
+                                    size: 16,
+                                    color: Colours.pastelLilacFg,
+                                  ),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 9),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Row(
                               children: [
@@ -107,17 +187,17 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 14.5,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w700,
                                       color: textColor,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
+                                    horizontal: 6,
+                                    vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
                                     color: Colours.pastelLilacBg,
@@ -126,7 +206,7 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                                   child: Text(
                                     '${nodes.length}',
                                     style: const TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 10,
                                       fontWeight: FontWeight.w800,
                                       color: Colours.pastelLilacFg,
                                     ),
@@ -134,7 +214,7 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 2),
                             Text(
                               subscription != null
                                   ? '$intervalLabel • ${subscription!.url}'
@@ -142,7 +222,7 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontSize: 11,
+                                fontSize: 10.5,
                                 color: Colours.subtitleGrey,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -150,130 +230,129 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      if (subscription != null) ...[
-                        Semantics(
-                          button: true,
-                          label: l10n.update_subscription,
-                          child: Tooltip(
-                            message: l10n.update_subscription,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () async {
-                                if (isRefreshing) return;
-                                HapticFeedback.lightImpact();
-                                final sub = subscription!;
-                                final uiNotifier = ref.read(
-                                  nodesViewUiStateProvider.notifier,
-                                );
-                                final localConfigsNotifier = ref.read(
-                                  localConfigsListProvider.notifier,
-                                );
-                                uiNotifier.setSubRefreshing(sub.id, true);
-                                try {
-                                  final count = await localConfigsNotifier
-                                      .refreshSubscription(subscription!);
-                                  if (!context.mounted) return;
-                                  CoreUtils.showSnackBar(
-                                    context,
-                                    false,
-                                    title: l10n.subscription_updated_title,
-                                    message: '${subscription!.name} ($count)',
-                                  );
-                                } catch (e) {
-                                  if (!context.mounted) return;
-                                  CoreUtils.showSnackBar(
-                                    context,
-                                    true,
-                                    title: l10n.sync_failed_title,
-                                    message: e.toString(),
-                                  );
-                                } finally {
-                                  uiNotifier.setSubRefreshing(sub.id, false);
-                                }
-                              },
-                              child: SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Center(
-                                  child: Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: Colours.softChipBg(context),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.refresh_rounded,
-                                      size: 16,
-                                      color: textColor.withValues(alpha: 0.75),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                      if (subscription != null)
+                        PopupMenuButton<_SubCardAction>(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 160),
+                          color: surfaceColor,
+                          elevation: 6,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: Colours.subtleBorder(context),
                             ),
                           ),
-                        ),
-                        Semantics(
-                          button: true,
-                          label: l10n.delete,
-                          child: Tooltip(
-                            message: l10n.delete,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: () async {
-                                HapticFeedback.lightImpact();
-                                final localConfigsNotifier = ref.read(
-                                  localConfigsListProvider.notifier,
-                                );
-                                await localConfigsNotifier
-                                    .removeSubscriptionAndNodes(subscription!);
-                                if (!context.mounted) return;
-                                CoreUtils.showSnackBar(
+                          icon: SizedBox(
+                            width: 30,
+                            height: 32,
+                            child: Icon(
+                              Icons.more_vert_rounded,
+                              size: 18,
+                              color: textColor.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          onSelected: (action) {
+                            switch (action) {
+                              case _SubCardAction.refresh:
+                                _refreshSubscription(
                                   context,
-                                  false,
-                                  title: l10n.subscription_removed_title,
-                                  message: subscription!.name,
+                                  ref,
+                                  l10n,
+                                  isRefreshing,
                                 );
-                              },
-                              child: SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Center(
-                                  child: Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: Colours.pastelRoseBg.withValues(
-                                        alpha: 0.7,
+                              case _SubCardAction.copyUrl:
+                                _copySubscriptionUrl(context, l10n);
+                              case _SubCardAction.delete:
+                                _deleteSubscription(context, ref, l10n);
+                            }
+                          },
+                          itemBuilder:
+                              (_) => [
+                                PopupMenuItem<_SubCardAction>(
+                                  value: _SubCardAction.refresh,
+                                  enabled: !isRefreshing,
+                                  height: 38,
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.refresh_rounded,
+                                        size: 16,
+                                        color: Colours.orbViolet,
                                       ),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 16,
-                                      color: Colours.pastelRoseFg,
-                                    ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        l10n.update_subscription,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: textColor,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
+                                if (subscription!.url.isNotEmpty)
+                                  PopupMenuItem<_SubCardAction>(
+                                    value: _SubCardAction.copyUrl,
+                                    height: 38,
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.copy_rounded,
+                                          size: 15,
+                                          color: textColor.withValues(
+                                            alpha: 0.75,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          l10n.logs_copy,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: textColor,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                PopupMenuItem<_SubCardAction>(
+                                  value: _SubCardAction.delete,
+                                  height: 38,
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 16,
+                                        color: Colours.pastelRoseFg,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        l10n.delete,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colours.pastelRoseFg,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                         ),
-                      ],
-                      const SizedBox(width: 6),
                       AnimatedRotation(
                         turns: isExpanded ? 0.5 : 0.0,
                         duration: const Duration(milliseconds: 200),
                         child: Icon(
                           Icons.keyboard_arrow_down_rounded,
-                          size: 22,
-                          color: textColor.withValues(alpha: 0.7),
+                          size: 20,
+                          color: textColor.withValues(alpha: 0.65),
                         ),
                       ),
                     ],
                   ),
                   if (userInfo != null) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     _SubscriptionUserInfoBanner(
                       userInfo: userInfo,
                       textColor: textColor,
@@ -289,12 +368,20 @@ class SubscriptionExpansionCard extends ConsumerWidget {
           AnimatedCrossFade(
             firstChild: const SizedBox.shrink(),
             secondChild: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 10, 6),
+              padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 6, 4),
               child:
-                  isRefreshing
-                      ? const Center(
-                        child: CircularProgressIndicator(
-                          color: Colours.orbViolet,
+                  isRefreshing && nodes.isEmpty
+                      ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.0,
+                              color: Colours.orbViolet,
+                            ),
+                          ),
                         ),
                       )
                       : Column(
@@ -304,14 +391,14 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                             thickness: 1,
                             color: Colours.subtleBorder(context),
                           ),
-                          const SizedBox(height: 10),
+                          const SizedBox(height: 6),
                           if (nodes.isEmpty)
                             Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
                               child: Text(
                                 l10n.no_nodes_in_sub,
                                 style: const TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                   color: Colours.subtitleGrey,
                                 ),
                               ),
@@ -322,6 +409,7 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                                 config: node,
                                 isConnected: isConnected,
                                 isLocal: true,
+                                showSubscriptionBadge: false,
                               ),
                         ],
                       ),
@@ -330,7 +418,7 @@ class SubscriptionExpansionCard extends ConsumerWidget {
                 isExpanded
                     ? CrossFadeState.showSecond
                     : CrossFadeState.showFirst,
-            duration: const Duration(milliseconds: 220),
+            duration: const Duration(milliseconds: 200),
           ),
         ],
       ),
@@ -396,10 +484,10 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
         color: Colours.softChipBg(context),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(color: Colours.subtleBorder(context)),
       ),
       child: Column(
@@ -410,17 +498,17 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
               children: [
                 const Icon(
                   Icons.data_usage_rounded,
-                  size: 13.5,
+                  size: 12.5,
                   color: Colours.orbViolet,
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     '${l10n.used_label}: $usedStr / $totalStr',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: textColor.withValues(alpha: 0.9),
                     ),
@@ -429,8 +517,8 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
                 const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
+                    horizontal: 6,
+                    vertical: 1.5,
                   ),
                   decoration: BoxDecoration(
                     color: expireBg,
@@ -443,14 +531,14 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
                         isExpired
                             ? Icons.error_outline_rounded
                             : Icons.schedule_rounded,
-                        size: 11,
+                        size: 10,
                         color: expireFg,
                       ),
-                      const SizedBox(width: 3.5),
+                      const SizedBox(width: 3),
                       Text(
                         _formatExpiryText(),
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 9.5,
                           fontWeight: FontWeight.w700,
                           color: expireFg,
                         ),
@@ -461,12 +549,12 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
               ],
             ),
             if (ratio != null) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               ClipRRect(
                 borderRadius: BorderRadius.circular(999),
                 child: LinearProgressIndicator(
                   value: ratio,
-                  minHeight: 4.5,
+                  minHeight: 3.5,
                   backgroundColor: Colours.subtleBorder(context),
                   valueColor: AlwaysStoppedAnimation<Color>(
                     isHighUsage ? Colours.pastelRoseFg : Colours.orbViolet,
@@ -474,34 +562,34 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Row(
               children: [
                 const Icon(
                   Icons.arrow_upward_rounded,
-                  size: 12,
+                  size: 11,
                   color: Colours.orbAzure,
                 ),
-                const SizedBox(width: 3),
+                const SizedBox(width: 2),
                 Text(
                   upStr,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: textColor.withValues(alpha: 0.72),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 const Icon(
                   Icons.arrow_downward_rounded,
-                  size: 12,
+                  size: 11,
                   color: Colours.pastelMintFg,
                 ),
-                const SizedBox(width: 3),
+                const SizedBox(width: 2),
                 Text(
                   downStr,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: textColor.withValues(alpha: 0.72),
                   ),
@@ -511,7 +599,7 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
                   Text(
                     '${(ratio * 100).toStringAsFixed(1)}%',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 10,
                       fontWeight: FontWeight.w700,
                       color:
                           isHighUsage
@@ -524,39 +612,38 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
             ),
           ],
           if (userInfo.hasTrafficData && userInfo.hasAnnounce) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Divider(
               height: 1,
               thickness: 1,
               color: Colours.subtleBorder(context),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 5),
           ],
           if (userInfo.hasAnnounce)
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 1.5),
-                  child: Icon(
-                    Icons.campaign_rounded,
-                    size: 15,
-                    color: Colours.pastelAmberFg,
-                  ),
+                const Icon(
+                  Icons.campaign_rounded,
+                  size: 14,
+                  color: Colours.pastelAmberFg,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 Expanded(
                   child: Text(
                     userInfo.announce!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
-                      height: 1.38,
+                      fontSize: 10.5,
+                      height: 1.32,
                       fontWeight: FontWeight.w600,
                       color: textColor.withValues(alpha: 0.86),
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Semantics(
                   button: true,
                   label: l10n.logs_copy,
@@ -582,12 +669,12 @@ class _SubscriptionUserInfoBanner extends StatelessWidget {
                         );
                       },
                       child: SizedBox(
-                        width: 44,
-                        height: 44,
+                        width: 30,
+                        height: 30,
                         child: Center(
                           child: Icon(
                             Icons.copy_rounded,
-                            size: 15,
+                            size: 14,
                             color: textColor.withValues(alpha: 0.6),
                           ),
                         ),

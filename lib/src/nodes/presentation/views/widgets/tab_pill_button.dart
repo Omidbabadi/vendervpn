@@ -27,12 +27,13 @@ class TabPillButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 32),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
             decoration: BoxDecoration(
-              color: selected ? Colours.cardSurface(context) : Colors.transparent,
+              color:
+                  selected ? Colours.cardSurface(context) : Colors.transparent,
               borderRadius: BorderRadius.circular(999),
               boxShadow: selected ? Colours.softCardShadow(context) : null,
             ),
@@ -41,17 +42,17 @@ class TabPillButton extends StatelessWidget {
               children: [
                 Icon(
                   icon,
-                  size: 15,
+                  size: 14,
                   color: selected ? Colours.orbEmerald : Colours.subtitleGrey,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
                 Flexible(
                   child: Text(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                       color: selected ? textColor : Colours.subtitleGrey,
                     ),

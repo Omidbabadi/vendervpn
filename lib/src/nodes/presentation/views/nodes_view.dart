@@ -9,7 +9,6 @@ import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/common/entities/subscription_item.dart';
 import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/core/utils/core_utils.dart';
-import 'package:vendervpn/core/widgets/dot_matrix_text.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
@@ -24,6 +23,10 @@ import 'package:vendervpn/src/nodes/presentation/views/widgets/import_action_car
 import 'package:vendervpn/src/nodes/presentation/views/widgets/local_nodes_grouped_list.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/qr_scanner_sheet.dart';
 import 'package:vendervpn/src/nodes/presentation/views/widgets/tab_pill_button.dart';
+
+enum _LocalImportAction { clipboard, qrCode, subUrl }
+
+enum _LocalToolsAction { refreshSubs, cleanDead }
 
 class NodesView extends ConsumerStatefulWidget {
   const NodesView({super.key});
@@ -765,41 +768,31 @@ class _NodesViewState extends ConsumerState<NodesView> {
     final cloudLocationGroups = CloudLocationGroup.groupByCountry(cloudConfigs);
 
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(20, 6, 20, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 14, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(
-            context: context,
-            l10n: l10n,
-            selectedTab: selectedTab,
-            activeCount: activeList.length,
-            isPingingAll: isPingingAll,
-            isCloudSyncing: isCloudSyncing,
-            textColor: textColor,
-            surfaceColor: surfaceColor,
-          ),
-          const SizedBox(height: 16),
-          _buildTabSwitcher(
+          _buildCompactTopBar(
             context: context,
             l10n: l10n,
             selectedTab: selectedTab,
             cloudCount: cloudConfigs.length,
             localCount: localConfigs.length,
+            isPingingAll: isPingingAll,
+            isCloudSyncing: isCloudSyncing,
+            textColor: textColor,
+            surfaceColor: surfaceColor,
           ),
-          const SizedBox(height: 14),
-          if (selectedTab == 1) ...[
-            _buildLocalImportToolbar(context: context, l10n: l10n),
-            const SizedBox(height: 10),
-            if (localConfigs.isNotEmpty) ...[
-              _buildLocalSearchAndSortBar(
-                context: context,
-                l10n: l10n,
-                textColor: textColor,
-                surfaceColor: surfaceColor,
-              ),
-              const SizedBox(height: 10),
-            ],
+          const SizedBox(height: 8),
+          if (selectedTab == 1 && localConfigs.isNotEmpty) ...[
+            _buildLocalSearchAndToolsBar(
+              context: context,
+              l10n: l10n,
+              hasSubscriptions: subscriptions.isNotEmpty,
+              textColor: textColor,
+              surfaceColor: surfaceColor,
+            ),
+            const SizedBox(height: 8),
           ],
           Expanded(
             child: _buildBodyContent(
@@ -823,11 +816,12 @@ class _NodesViewState extends ConsumerState<NodesView> {
     );
   }
 
-  Widget _buildHeader({
+  Widget _buildCompactTopBar({
     required BuildContext context,
     required AppLocalizations l10n,
     required int selectedTab,
-    required int activeCount,
+    required int cloudCount,
+    required int localCount,
     required bool isPingingAll,
     required bool isCloudSyncing,
     required Color textColor,
@@ -835,47 +829,43 @@ class _NodesViewState extends ConsumerState<NodesView> {
   }) {
     return Row(
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.tunnel_endpoints_subtitle,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colours.subtitleGrey,
-              ),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: Colours.softChipBg(context),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: Colours.subtleBorder(context)),
             ),
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            child: Row(
               children: [
-                Text(
-                  l10n.nodes_title,
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                    color: textColor,
-                    letterSpacing: -0.5,
+                Expanded(
+                  child: TabPillButton(
+                    title: '${l10n.cloud_nodes_tab} ($cloudCount)',
+                    icon: Icons.cloud_done_outlined,
+                    selected: selectedTab == 0,
+                    onTap:
+                        () => ref
+                            .read(nodesViewUiStateProvider.notifier)
+                            .setSelectedTab(0),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: DotMatrixText(
-                    text: activeCount.toString().padLeft(2, '0'),
-                    dotSize: 2.2,
-                    dotSpacing: 1.0,
-                    charSpacing: 3.8,
-                    activeColor: Colours.orbEmerald,
-                    inactiveColor: textColor.withValues(alpha: 0.08),
+                Expanded(
+                  child: TabPillButton(
+                    title: '${l10n.local_nodes_tab} ($localCount)',
+                    icon: Icons.folder_special_outlined,
+                    selected: selectedTab == 1,
+                    onTap:
+                        () => ref
+                            .read(nodesViewUiStateProvider.notifier)
+                            .setSelectedTab(1),
                   ),
                 ),
               ],
             ),
-          ],
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 6),
         Semantics(
           button: true,
           label: l10n.ping_all,
@@ -884,55 +874,38 @@ class _NodesViewState extends ConsumerState<NodesView> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _pingAllActiveTab,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: surfaceColor,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: Colours.subtleBorder(context)),
-                    boxShadow: Colours.softCardShadow(context),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (isPingingAll)
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.8,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: surfaceColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colours.subtleBorder(context)),
+                  boxShadow: Colours.softCardShadow(context),
+                ),
+                child: Center(
+                  child:
+                      isPingingAll
+                          ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.8,
+                              color: Colours.orbEmerald,
+                            ),
+                          )
+                          : const Icon(
+                            Icons.bolt_rounded,
+                            size: 17,
                             color: Colours.orbEmerald,
                           ),
-                        )
-                      else
-                        const Icon(
-                          Icons.bolt_rounded,
-                          size: 16,
-                          color: Colours.orbEmerald,
-                        ),
-                      const SizedBox(width: 5),
-                      Text(
-                        l10n.ping_all,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: textColor,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
           ),
         ),
-        if (selectedTab == 0) ...[
-          const SizedBox(width: 8),
+        const SizedBox(width: 6),
+        if (selectedTab == 0)
           Semantics(
             button: true,
             label: l10n.sync_cloud_nodes,
@@ -947,8 +920,8 @@ class _NodesViewState extends ConsumerState<NodesView> {
                             .read(configsAdapterProvider.notifier)
                             .getConfigs(isManualRefresh: true),
                 child: Container(
-                  width: 44,
-                  height: 44,
+                  width: 36,
+                  height: 36,
                   decoration: BoxDecoration(
                     color: surfaceColor,
                     shape: BoxShape.circle,
@@ -959,8 +932,8 @@ class _NodesViewState extends ConsumerState<NodesView> {
                     child:
                         isCloudSyncing
                             ? const SizedBox(
-                              width: 16,
-                              height: 16,
+                              width: 14,
+                              height: 14,
                               child: CircularProgressIndicator(
                                 strokeWidth: 1.8,
                                 color: Colours.orbViolet,
@@ -968,104 +941,126 @@ class _NodesViewState extends ConsumerState<NodesView> {
                             )
                             : Icon(
                               Icons.sync_rounded,
-                              size: 19,
+                              size: 17,
                               color: textColor,
                             ),
                   ),
                 ),
               ),
             ),
+          )
+        else
+          PopupMenuButton<_LocalImportAction>(
+            padding: EdgeInsets.zero,
+            tooltip: l10n.import_from_clipboard,
+            color: surfaceColor,
+            elevation: 6,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: Colours.subtleBorder(context)),
+            ),
+            onSelected: (action) {
+              switch (action) {
+                case _LocalImportAction.clipboard:
+                  ref
+                      .read(configsAdapterProvider.notifier)
+                      .importFromClipboard(context);
+                case _LocalImportAction.qrCode:
+                  _showQrScannerSheet(context);
+                case _LocalImportAction.subUrl:
+                  _showSubscriptionDialog(context);
+              }
+            },
+            itemBuilder:
+                (_) => [
+                  PopupMenuItem<_LocalImportAction>(
+                    value: _LocalImportAction.clipboard,
+                    height: 38,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.content_paste_go_rounded,
+                          size: 16,
+                          color: Colours.orbEmerald,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          l10n.clipboard_action,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: textColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<_LocalImportAction>(
+                    value: _LocalImportAction.qrCode,
+                    height: 38,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.qr_code_scanner_rounded,
+                          size: 16,
+                          color: Colours.orbCoral,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          l10n.qr_code_action,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: textColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<_LocalImportAction>(
+                    value: _LocalImportAction.subUrl,
+                    height: 38,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.rss_feed_rounded,
+                          size: 16,
+                          color: Colours.orbViolet,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          l10n.sub_url_action,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: textColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: Colours.orbViolet,
+                shape: BoxShape.circle,
+                boxShadow: Colours.softCardShadow(context),
+              ),
+              child: const Center(
+                child: Icon(Icons.add_rounded, size: 20, color: Colors.white),
+              ),
+            ),
           ),
-        ],
       ],
     );
   }
 
-  Widget _buildTabSwitcher({
+  Widget _buildLocalSearchAndToolsBar({
     required BuildContext context,
     required AppLocalizations l10n,
-    required int selectedTab,
-    required int cloudCount,
-    required int localCount,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colours.softChipBg(context),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colours.subtleBorder(context)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: TabPillButton(
-              title: '${l10n.cloud_nodes_tab} ($cloudCount)',
-              icon: Icons.cloud_done_outlined,
-              selected: selectedTab == 0,
-              onTap:
-                  () => ref
-                      .read(nodesViewUiStateProvider.notifier)
-                      .setSelectedTab(0),
-            ),
-          ),
-          Expanded(
-            child: TabPillButton(
-              title: '${l10n.local_nodes_tab} ($localCount)',
-              icon: Icons.folder_special_outlined,
-              selected: selectedTab == 1,
-              onTap:
-                  () => ref
-                      .read(nodesViewUiStateProvider.notifier)
-                      .setSelectedTab(1),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLocalImportToolbar({
-    required BuildContext context,
-    required AppLocalizations l10n,
-  }) {
-    return Row(
-      children: [
-        Expanded(
-          child: ImportActionCard(
-            icon: Icons.content_paste_go_rounded,
-            label: l10n.clipboard_action,
-            accent: Colours.orbEmerald,
-            onTap:
-                () => ref
-                    .read(configsAdapterProvider.notifier)
-                    .importFromClipboard(context),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: ImportActionCard(
-            icon: Icons.qr_code_scanner_rounded,
-            label: l10n.qr_code_action,
-            accent: Colours.orbCoral,
-            onTap: () => _showQrScannerSheet(context),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: ImportActionCard(
-            icon: Icons.rss_feed_rounded,
-            label: l10n.sub_url_action,
-            accent: Colours.orbViolet,
-            onTap: () => _showSubscriptionDialog(context),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLocalSearchAndSortBar({
-    required BuildContext context,
-    required AppLocalizations l10n,
+    required bool hasSubscriptions,
     required Color textColor,
     required Color surfaceColor,
   }) {
@@ -1073,42 +1068,54 @@ class _NodesViewState extends ConsumerState<NodesView> {
     return Row(
       children: [
         Expanded(
-          child: TextField(
-            controller: _localSearchController,
-            onChanged: (v) => setState(() => _localSearchQuery = v),
-            style: TextStyle(color: textColor, fontSize: 12.5),
-            decoration: InputDecoration(
-              hintText: l10n.search_local_nodes_hint,
-              hintStyle: const TextStyle(
-                color: Colours.subtitleGrey,
-                fontSize: 12,
-              ),
-              prefixIcon: const Icon(
-                Icons.search_rounded,
-                size: 18,
-                color: Colours.subtitleGrey,
-              ),
-              suffixIcon:
-                  _localSearchQuery.isNotEmpty
-                      ? IconButton(
-                        tooltip: l10n.clear_selection,
-                        icon: const Icon(Icons.clear_rounded, size: 16),
-                        onPressed: () {
-                          _localSearchController.clear();
-                          setState(() => _localSearchQuery = '');
-                        },
-                      )
-                      : null,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 11,
-              ),
-              filled: true,
-              fillColor: Colours.softChipBg(context),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
+          child: SizedBox(
+            height: 36,
+            child: TextField(
+              controller: _localSearchController,
+              onChanged: (v) => setState(() => _localSearchQuery = v),
+              style: TextStyle(color: textColor, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: l10n.search_local_nodes_hint,
+                hintStyle: const TextStyle(
+                  color: Colours.subtitleGrey,
+                  fontSize: 11.5,
+                ),
+                prefixIcon: const Icon(
+                  Icons.search_rounded,
+                  size: 16,
+                  color: Colours.subtitleGrey,
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 34,
+                  minHeight: 34,
+                ),
+                suffixIcon:
+                    _localSearchQuery.isNotEmpty
+                        ? IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          tooltip: l10n.clear_selection,
+                          icon: const Icon(Icons.clear_rounded, size: 15),
+                          onPressed: () {
+                            _localSearchController.clear();
+                            setState(() => _localSearchQuery = '');
+                          },
+                        )
+                        : null,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                filled: true,
+                fillColor: Colours.softChipBg(context),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
           ),
@@ -1125,82 +1132,129 @@ class _NodesViewState extends ConsumerState<NodesView> {
                 HapticFeedback.selectionClick();
                 setState(() => _sortByFastest = !_sortByFastest);
               },
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                decoration: BoxDecoration(
+                  color:
+                      _sortByFastest
+                          ? Colours.orbEmerald.withValues(alpha: 0.14)
+                          : surfaceColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
                     color:
                         _sortByFastest
-                            ? Colours.orbEmerald.withValues(alpha: 0.14)
-                            : surfaceColor,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
+                            ? Colours.orbEmerald
+                            : Colours.subtleBorder(context),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.sort_rounded,
+                      size: 15,
                       color:
                           _sortByFastest
                               ? Colours.orbEmerald
-                              : Colours.subtleBorder(context),
+                              : Colours.subtitleGrey,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.sort_rounded,
-                        size: 16,
+                    const SizedBox(width: 4),
+                    Text(
+                      sortLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
                         color:
                             _sortByFastest
                                 ? Colours.orbEmerald
-                                : Colours.subtitleGrey,
+                                : textColor.withValues(alpha: 0.8),
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        sortLabel,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color:
-                              _sortByFastest
-                                  ? Colours.orbEmerald
-                                  : textColor.withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
         ),
         const SizedBox(width: 6),
-        Semantics(
-          button: true,
-          label: l10n.clean_dead_nodes,
-          child: Tooltip(
-            message: l10n.clean_dead_nodes,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _confirmCleanDeadNodes(context),
-              child: Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: Colours.pastelRoseBg.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: Colours.pastelRoseFg.withValues(alpha: 0.25),
+        PopupMenuButton<_LocalToolsAction>(
+          padding: EdgeInsets.zero,
+          color: surfaceColor,
+          elevation: 6,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: Colours.subtleBorder(context)),
+          ),
+          onSelected: (action) {
+            switch (action) {
+              case _LocalToolsAction.refreshSubs:
+                _refreshLocalTab();
+              case _LocalToolsAction.cleanDead:
+                _confirmCleanDeadNodes(context);
+            }
+          },
+          itemBuilder:
+              (_) => [
+                if (hasSubscriptions)
+                  PopupMenuItem<_LocalToolsAction>(
+                    value: _LocalToolsAction.refreshSubs,
+                    height: 38,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: Colours.orbViolet,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          l10n.update_subscription,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: textColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                PopupMenuItem<_LocalToolsAction>(
+                  value: _LocalToolsAction.cleanDead,
+                  height: 38,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.cleaning_services_rounded,
+                        size: 16,
+                        color: Colours.pastelRoseFg,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        l10n.clean_dead_nodes,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colours.pastelRoseFg,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: const Icon(
-                  Icons.cleaning_services_rounded,
-                  size: 18,
-                  color: Colours.pastelRoseFg,
-                ),
-              ),
+              ],
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: surfaceColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colours.subtleBorder(context)),
+            ),
+            child: Icon(
+              Icons.more_vert_rounded,
+              size: 17,
+              color: textColor.withValues(alpha: 0.75),
             ),
           ),
         ),
@@ -1239,6 +1293,7 @@ class _NodesViewState extends ConsumerState<NodesView> {
         child:
             activeList.isEmpty
                 ? _buildEmptyState(
+                  context: context,
                   selectedTab: 0,
                   l10n: l10n,
                   textColor: textColor,
@@ -1260,6 +1315,7 @@ class _NodesViewState extends ConsumerState<NodesView> {
       child:
           activeList.isEmpty && subscriptions.isEmpty
               ? _buildEmptyState(
+                context: context,
                 selectedTab: 1,
                 l10n: l10n,
                 textColor: textColor,
@@ -1276,6 +1332,7 @@ class _NodesViewState extends ConsumerState<NodesView> {
   }
 
   Widget _buildEmptyState({
+    required BuildContext context,
     required int selectedTab,
     required AppLocalizations l10n,
     required Color textColor,
@@ -1284,31 +1341,62 @@ class _NodesViewState extends ConsumerState<NodesView> {
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.only(top: 72, bottom: 120),
+      padding: const EdgeInsets.only(top: 56, bottom: 104),
       children: [
         Icon(
           selectedTab == 0 ? Icons.cloud_off_rounded : Icons.add_link_rounded,
-          size: 44,
+          size: 40,
           color: Colours.subtitleGrey.withValues(alpha: 0.5),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Text(
           selectedTab == 0 ? l10n.no_cloud_nodes : l10n.no_local_nodes,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: 13.5,
             fontWeight: FontWeight.w600,
             color: textColor.withValues(alpha: 0.75),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 5),
         Text(
           selectedTab == 0
               ? l10n.no_cloud_nodes_hint
               : l10n.no_local_nodes_hint,
-          style: const TextStyle(fontSize: 12, color: Colours.subtitleGrey),
+          style: const TextStyle(fontSize: 11.5, color: Colours.subtitleGrey),
           textAlign: TextAlign.center,
         ),
+        if (selectedTab == 1) ...[
+          const SizedBox(height: 18),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ImportActionCard(
+                icon: Icons.content_paste_go_rounded,
+                label: l10n.clipboard_action,
+                accent: Colours.orbEmerald,
+                onTap:
+                    () => ref
+                        .read(configsAdapterProvider.notifier)
+                        .importFromClipboard(context),
+              ),
+              ImportActionCard(
+                icon: Icons.qr_code_scanner_rounded,
+                label: l10n.qr_code_action,
+                accent: Colours.orbCoral,
+                onTap: () => _showQrScannerSheet(context),
+              ),
+              ImportActionCard(
+                icon: Icons.rss_feed_rounded,
+                label: l10n.sub_url_action,
+                accent: Colours.orbViolet,
+                onTap: () => _showSubscriptionDialog(context),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -1329,7 +1417,7 @@ class _NodesViewState extends ConsumerState<NodesView> {
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.only(bottom: 120),
+      padding: const EdgeInsets.only(bottom: 104),
       itemCount: cloudLocationGroups.length + 1,
       itemBuilder: (context, index) {
         if (index == 0) {
