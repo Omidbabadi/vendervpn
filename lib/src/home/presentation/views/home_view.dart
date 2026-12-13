@@ -14,6 +14,8 @@ import 'package:vendervpn/core/utils/core_utils.dart';
 import 'package:vendervpn/core/widgets/dot_matrix_text.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/admob/presention/widgets/banner_ad_view.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_scan_progress.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/cdn_scan_progress_provider.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/home/presentation/views/widgets/connection_status.dart';
 import 'package:vendervpn/src/nodes/presentation/views/nodes_view.dart';
@@ -33,29 +35,41 @@ class HomeView extends ConsumerWidget {
     final localConfigs = ref.watch(localConfigsListProvider);
     final bannerAd = ref.watch(loadedBannerAdProvider);
     final connectionState = ref.watch(connectionAdapterProvider);
+    final scanProgress = ref.watch(cdnScanProgressProvider);
     final statusNotifier = ref.watch(connectionAdapterProvider.notifier).status;
 
     final textColor = Colours.classicAdabtiveTextColor(context);
     final surfaceColor = Colours.cardSurface(context);
     final totalNodes = cloudConfigs.length + localConfigs.length;
     final isConnected = connectionState is ConnectionStateConnected;
+    final isConnecting = connectionState is ConnectionStateConnecting;
+    final isScanningCdn =
+        isConnecting &&
+        scanProgress != null &&
+        scanProgress.stage != CdnScanStage.done;
     final ping = selectedConfig?.ping ?? -1;
 
     final headerLabel =
         isConnected
             ? l10n.session_duration
-            : (ping > 0
-                ? l10n.node_latency_ms
-                : (selectedConfig != null
-                    ? l10n.target_node_label
-                    : l10n.available_nodes));
+            : (isScanningCdn
+                ? (Localizations.localeOf(context).languageCode == 'fa'
+                    ? 'اسکنر آی‌پی تمیز CDN'
+                    : 'CDN Clean IP Scanner')
+                : (ping > 0
+                    ? l10n.node_latency_ms
+                    : (selectedConfig != null
+                        ? l10n.target_node_label
+                        : l10n.available_nodes)));
 
     final disconnectedHeroText =
-        ping > 0
-            ? '$ping MS'
-            : (selectedConfig != null
-                ? 'READY'
-                : (totalNodes > 0 ? '$totalNodes NODES' : 'OFFLINE'));
+        isScanningCdn
+            ? 'SCANNING'
+            : (ping > 0
+                ? '$ping MS'
+                : (selectedConfig != null
+                    ? 'READY'
+                    : (totalNodes > 0 ? '$totalNodes NODES' : 'OFFLINE')));
 
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),

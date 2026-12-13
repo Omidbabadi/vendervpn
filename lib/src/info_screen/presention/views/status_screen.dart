@@ -9,7 +9,9 @@ import 'package:vendervpn/core/common/entities/config.dart';
 import 'package:vendervpn/core/utils/core_utils.dart';
 import 'package:vendervpn/core/widgets/dot_matrix_text.dart';
 import 'package:vendervpn/core/widgets/orb_face_widget.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_scan_progress.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/cdn_scan_progress_provider.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/ip/presention/adapter/ip_provider.dart';
@@ -40,6 +42,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
   Timer? _strainCompletionTimer;
   bool _isAppResumed = true;
   bool _reduceMotion = false;
+  bool _isCancelling = false;
 
   @override
   void initState() {
@@ -119,13 +122,27 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
     };
   }
 
-  String _dotMatrixHeadline(Status s) {
+  String _dotMatrixHeadline(Status s, {bool isScanningCdn = false}) {
+    if (isScanningCdn && (s == Status.connecting || s == Status.loading)) {
+      return 'SCANNING';
+    }
     return switch (s) {
       Status.success => 'ONLINE',
       Status.connecting || Status.loading => 'LINKING',
       Status.error => 'ERROR',
       Status.idle => 'IDLE',
     };
+  }
+
+  Future<void> _cancelConnecting() async {
+    if (_isCancelling) return;
+    HapticFeedback.lightImpact();
+    setState(() => _isCancelling = true);
+    try {
+      await ref.read(connectionAdapterProvider.notifier).stopConnection();
+    } finally {
+      if (mounted) setState(() => _isCancelling = false);
+    }
   }
 
   void _copyExitIp(BuildContext context, AppLocalizations l10n, String ip) {
@@ -192,6 +209,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
     final connectedConfig = ref.watch(currentConfigProvider);
     final ipSession = ref.watch(ipSessionProvider);
     final connectionMode = ref.watch(connectionModeProvider);
+    final scanProgress = ref.watch(cdnScanProgressProvider);
 
     final scaffoldBg = Colours.scaffoldBg(context);
     final surfaceColor = Colours.cardSurface(context);
@@ -207,6 +225,10 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
         final isConnecting =
             status.status == Status.connecting ||
             status.status == Status.loading;
+        final isScanningCdn =
+            isConnecting &&
+            scanProgress != null &&
+            scanProgress.stage != CdnScanStage.done;
         final mood = _moodForStatus(status.status);
 
         final targetAccentColor =
@@ -214,6 +236,8 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                 ? Colours.orbCyan
                 : isError
                 ? Colours.orbRose
+                : isScanningCdn
+                ? Colours.orbCyan
                 : Colours.orbViolet;
 
         return TweenAnimationBuilder<Color?>(
@@ -234,22 +258,33 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                         context: context,
                         l10n: l10n,
                         isConnecting: isConnecting,
+                        isScanningCdn: isScanningCdn,
                         connectionMode: connectionMode,
                         surfaceColor: surfaceColor,
                         textColor: textColor,
                         accentColor: accentColor,
                       ),
-                      const Spacer(),
-                      _buildHeroSection(
-                        l10n: l10n,
-                        status: status,
-                        mood: mood,
-                        isConnecting: isConnecting,
-                        connectionMode: connectionMode,
-                        textColor: textColor,
-                        accentColor: accentColor,
+                      Expanded(
+                        child: Center(
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: _buildHeroSection(
+                              context: context,
+                              l10n: l10n,
+                              status: status,
+                              mood: mood,
+                              isConnecting: isConnecting,
+                              isScanningCdn: isScanningCdn,
+                              scanProgress: scanProgress,
+                              connectionMode: connectionMode,
+                              surfaceColor: surfaceColor,
+                              textColor: textColor,
+                              accentColor: accentColor,
+                            ),
+                          ),
+                        ),
                       ),
-                      const Spacer(),
                       if (connectedConfig != null)
                         _buildTelemetryCard(
                           context: context,
@@ -284,6 +319,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
     required BuildContext context,
     required AppLocalizations l10n,
     required bool isConnecting,
+    required bool isScanningCdn,
     required ConnectionMode connectionMode,
     required Color surfaceColor,
     required Color textColor,
@@ -363,6 +399,38 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                   color: textColor.withValues(alpha: 0.8),
                 ),
               ),
+              if (isScanningCdn) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colours.orbCyan.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.radar_rounded,
+                        size: 11,
+                        color: Colours.orbCyan,
+                      ),
+                      SizedBox(width: 3),
+                      Text(
+                        'CDN',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: Colours.orbCyan,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (isConnecting &&
                   connectionMode == ConnectionMode.aggressive) ...[
                 const SizedBox(width: 6),
@@ -394,24 +462,40 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
   }
 
   Widget _buildHeroSection({
+    required BuildContext context,
     required AppLocalizations l10n,
     required StatusUtils status,
     required OrbMood mood,
     required bool isConnecting,
+    required bool isScanningCdn,
+    required CdnScanProgress? scanProgress,
     required ConnectionMode connectionMode,
+    required Color surfaceColor,
     required Color textColor,
     required Color accentColor,
   }) {
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
+    final headline = _dotMatrixHeadline(
+      status.status,
+      isScanningCdn: isScanningCdn,
+    );
+    final subtitle =
+        isScanningCdn && scanProgress != null
+            ? _scanStageSubtitle(scanProgress, isFa: isFa)
+            : status.message;
+    final orbContainerSize = isScanningCdn ? 210.0 : 246.0;
+    final orbSize = isScanningCdn ? 176.0 : 208.0;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 380),
+          duration: const Duration(milliseconds: 340),
           child: FittedBox(
-            key: ValueKey(_dotMatrixHeadline(status.status)),
+            key: ValueKey(headline),
             fit: BoxFit.scaleDown,
             child: DotMatrixText(
-              text: _dotMatrixHeadline(status.status),
+              text: headline,
               dotSize: 3.4,
               dotSpacing: 1.5,
               charSpacing: 6.5,
@@ -420,31 +504,42 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
             ),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
+          duration: const Duration(milliseconds: 280),
           child: Text(
-            status.message,
-            key: ValueKey(status.message),
+            subtitle,
+            key: ValueKey(subtitle),
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: Colours.subtitleGrey,
+              fontWeight: isScanningCdn ? FontWeight.w600 : FontWeight.w500,
+              color: isScanningCdn ? Colours.orbCyan : Colours.subtitleGrey,
             ),
           ),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 320),
+          duration: const Duration(milliseconds: 300),
           curve: Curves.easeInOutCubic,
           child:
-              isConnecting
+              isScanningCdn && scanProgress != null
                   ? Padding(
                     padding: const EdgeInsets.only(top: 12),
+                    child: _CdnScanProgressCard(
+                      progress: scanProgress,
+                      isAggressive: connectionMode == ConnectionMode.aggressive,
+                      isFa: isFa,
+                      surfaceColor: surfaceColor,
+                      textColor: textColor,
+                    ),
+                  )
+                  : isConnecting
+                  ? Padding(
+                    padding: const EdgeInsets.only(top: 10),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
-                        vertical: 8,
+                        vertical: 7,
                       ),
                       decoration: BoxDecoration(
                         color: Colours.pastelAmberBg,
@@ -476,41 +571,47 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                   )
                   : const SizedBox.shrink(),
         ),
-        const SizedBox(height: 24),
-        SizedBox(
-          width: 250,
-          height: 250,
+        SizedBox(height: isScanningCdn ? 14 : 20),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+          width: orbContainerSize,
+          height: orbContainerSize,
           child: AnimatedBuilder(
             animation: _ringController,
             builder: (context, child) {
               final p = _ringController.value;
+              final baseRing = isScanningCdn ? 142.0 : 170.0;
+              final spread = isScanningCdn ? 64.0 : 75.0;
               return Stack(
                 alignment: Alignment.center,
                 children: [
                   if (!_reduceMotion) ...[
                     Container(
-                      width: 170 + (p * 75),
-                      height: 170 + (p * 75),
+                      width: baseRing + (p * spread),
+                      height: baseRing + (p * spread),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: accentColor.withValues(
-                            alpha: (1.0 - p) * 0.28,
+                            alpha: (1.0 - p) * (isScanningCdn ? 0.42 : 0.28),
                           ),
-                          width: 1.5,
+                          width: isScanningCdn ? 2.0 : 1.5,
                         ),
                       ),
                     ),
                     Container(
-                      width: 170 + (((p + 0.5) % 1.0) * 75),
-                      height: 170 + (((p + 0.5) % 1.0) * 75),
+                      width: baseRing + (((p + 0.5) % 1.0) * spread),
+                      height: baseRing + (((p + 0.5) % 1.0) * spread),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: accentColor.withValues(
-                            alpha: (1.0 - ((p + 0.5) % 1.0)) * 0.22,
+                            alpha:
+                                (1.0 - ((p + 0.5) % 1.0)) *
+                                (isScanningCdn ? 0.34 : 0.22),
                           ),
-                          width: 1.5,
+                          width: isScanningCdn ? 1.8 : 1.5,
                         ),
                       ),
                     ),
@@ -522,7 +623,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
             child: RepaintBoundary(
               child: OrbFaceWidget(
                 mood: mood,
-                size: 210,
+                size: orbSize,
                 showSatellites: true,
                 connectionMode: connectionMode,
               ),
@@ -531,6 +632,29 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
         ),
       ],
     );
+  }
+
+  String _scanStageSubtitle(CdnScanProgress progress, {required bool isFa}) {
+    return switch (progress.stage) {
+      CdnScanStage.sampling =>
+        isFa
+            ? 'آماده‌سازی اسکنر آی‌پی تمیز CDN...'
+            : 'Preparing CDN clean IP scanner...',
+      CdnScanStage.handshakeProbe =>
+        isFa
+            ? 'در حال بررسی آی‌پی‌های تمیز (${progress.scanned}/${progress.total})'
+            : 'Scanning clean CDN IPs (${progress.scanned}/${progress.total})',
+      CdnScanStage.delayVerification =>
+        isFa
+            ? 'تست واقعی تونل روی آی‌پی‌های برتر (${progress.scanned}/${progress.total})'
+            : 'Verifying tunnel latency (${progress.scanned}/${progress.total})',
+      CdnScanStage.throughputProbe =>
+        isFa
+            ? 'سنجش سرعت دانلود آی‌پی‌های برتر (${progress.scanned}/${progress.total})'
+            : 'Testing real download speed (${progress.scanned}/${progress.total})',
+      CdnScanStage.done =>
+        isFa ? 'در حال برقراری اتصال...' : 'Establishing tunnel...',
+    };
   }
 
   Widget _buildTelemetryCard({
@@ -564,9 +688,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
                 padding: const EdgeInsets.all(2),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  border: Border.all(
-                    color: accentColor.withValues(alpha: 0.6),
-                  ),
+                  border: Border.all(color: accentColor.withValues(alpha: 0.6)),
                 ),
                 child:
                     CoreUtils.isValidCountryCode(exitCountry)
@@ -694,7 +816,8 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
           ),
         Semantics(
           button: exitIp != null,
-          label: exitIp != null ? '${l10n.tap_to_copy_ip}: $exitIp' : exitDisplay,
+          label:
+              exitIp != null ? '${l10n.tap_to_copy_ip}: $exitIp' : exitDisplay,
           child: Tooltip(
             message: exitIp != null ? l10n.tap_to_copy_ip : exitDisplay,
             child: InkWell(
@@ -836,6 +959,234 @@ class _StatusScreenState extends ConsumerState<StatusScreen>
       );
     }
 
-    return const SizedBox.shrink();
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        key: const Key('status_cancel_button'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colours.pastelRoseFg,
+          backgroundColor: Colours.pastelRoseBg.withValues(alpha: 0.45),
+          side: BorderSide(color: Colours.pastelRoseFg.withValues(alpha: 0.35)),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        onPressed: _isCancelling ? null : _cancelConnecting,
+        icon:
+            _isCancelling
+                ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colours.pastelRoseFg,
+                  ),
+                )
+                : const Icon(Icons.close_rounded, size: 18),
+        label: Text(
+          l10n.cancel,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+class _CdnScanProgressCard extends StatelessWidget {
+  const _CdnScanProgressCard({
+    required this.progress,
+    required this.isAggressive,
+    required this.isFa,
+    required this.surfaceColor,
+    required this.textColor,
+  });
+
+  final CdnScanProgress progress;
+  final bool isAggressive;
+  final bool isFa;
+  final Color surfaceColor;
+  final Color textColor;
+
+  int get _activeStep {
+    return switch (progress.stage) {
+      CdnScanStage.sampling || CdnScanStage.handshakeProbe => 1,
+      CdnScanStage.delayVerification => 2,
+      CdnScanStage.throughputProbe || CdnScanStage.done => 3,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final best = progress.bestResult;
+    final ratio =
+        progress.stage == CdnScanStage.sampling || progress.total <= 0
+            ? null
+            : (progress.scanned / progress.total).clamp(0.0, 1.0);
+    final step = _activeStep;
+
+    return Container(
+      key: const Key('status_cdn_scan_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colours.orbCyan.withValues(alpha: 0.45)),
+        boxShadow: Colours.softCardShadow(context),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.radar_rounded, size: 16, color: Colours.orbCyan),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  isFa ? 'اسکنر آی‌پی تمیز CDN' : 'CDN Clean IP Scanner',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: textColor,
+                  ),
+                ),
+              ),
+              if (best != null && best.avgLatencyMs > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colours.pastelMintBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${best.ip} • ${best.avgLatencyMs.round()} ms',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'monospace',
+                      color: Colours.pastelMintFg,
+                    ),
+                  ),
+                )
+              else if (progress.total > 0 &&
+                  progress.stage != CdnScanStage.sampling)
+                Text(
+                  '${progress.scanned}/${progress.total}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'monospace',
+                    color: Colours.orbCyan,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 4.5,
+              backgroundColor: Colours.softChipBg(context),
+              valueColor: const AlwaysStoppedAnimation<Color>(Colours.orbCyan),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _StageChip(
+                label: isFa ? '۱. اسکن IP' : '1. Probe',
+                active: step == 1,
+                done: step > 1,
+              ),
+              const SizedBox(width: 6),
+              _StageChip(
+                label: isFa ? '۲. تست تونل' : '2. Verify',
+                active: step == 2,
+                done: step > 2,
+              ),
+              if (isAggressive || step >= 3) ...[
+                const SizedBox(width: 6),
+                _StageChip(
+                  label: isFa ? '۳. سرعت' : '3. Speed',
+                  active: step == 3,
+                  done: progress.stage == CdnScanStage.done,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StageChip extends StatelessWidget {
+  const _StageChip({
+    required this.label,
+    required this.active,
+    required this.done,
+  });
+
+  final String label;
+  final bool active;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg =
+        done
+            ? Colours.pastelMintBg
+            : active
+            ? Colours.orbCyan.withValues(alpha: 0.16)
+            : Colours.softChipBg(context);
+    final fg =
+        done
+            ? Colours.pastelMintFg
+            : active
+            ? Colours.orbCyan
+            : Colours.subtitleGrey;
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (done) ...[
+              const Icon(
+                Icons.check_rounded,
+                size: 11,
+                color: Colours.pastelMintFg,
+              ),
+              const SizedBox(width: 3),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

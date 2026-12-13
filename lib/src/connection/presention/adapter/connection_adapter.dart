@@ -20,6 +20,7 @@ import 'package:vendervpn/core/utils/app_log.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
 import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_cancel_token.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_scan_progress.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/repo/cdn_scanner_repo.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/usecases/get_connection_mode.dart';
@@ -73,7 +74,8 @@ class ConnectionAdapter extends _$ConnectionAdapter
 
     WidgetsBinding.instance.addObserver(this);
     status.addListener(_onServiceStatus);
-    final cdnRepo = sl.isRegistered<CdnScannerRepo>() ? sl<CdnScannerRepo>() : null;
+    final cdnRepo =
+        sl.isRegistered<CdnScannerRepo>() ? sl<CdnScannerRepo>() : null;
     cdnRepo?.setDisconnectHandler(_disconnectForCdnScan);
     ref.onDispose(() {
       _activeCdnCancelToken?.cancel();
@@ -237,41 +239,46 @@ class ConnectionAdapter extends _$ConnectionAdapter
     return vpnPermission.fold((_) => false, (_) => true);
   }
 
-  /// If the user tapped a Cloud Nodes location, builds the ordered list of
-  /// nodes to try when connecting (best first). Returns an empty list when
-  /// no location applies (no location chosen, or a local node is selected),
-  /// in which case the current config is connected as-is.
+  /// Builds the ordered list of cloud nodes to try when connecting (best first).
   ///
-  /// Flow: separate CDN-capable nodes from direct nodes so we never waste 2.5s
-  /// pinging blocked raw Cloudflare addresses before scanning. Non-CDN nodes
-  /// are ping-ranked, while CDN-capable nodes go straight to the CDN scanner
-  /// (with live progress + cooperative cancellation) and lead the final list.
-  Future<List<Config>> _buildLocationAttempts(CdnCancelToken cancelToken) async {
-    final code = ref.read(selectedCloudLocationProvider);
-    if (code == null) return const [];
-
-    // Only a cloud node that belongs to the chosen location may trigger the
-    // location flow. A Local/custom node (or a cloud node from another
-    // location, or no current node at all) connects exactly as selected:
-    // never resolve, scan or fall back to cloud nodes for it.
+  /// - When a Cloud Nodes location is selected, resolves all nodes in that
+  ///   country group (CDN-capable nodes scanned first, direct nodes ping-ranked).
+  /// - When no country location is pinned, but the currently selected config is
+  ///   a CDN-capable cloud node (e.g. startup auto-select / Fastest Server /
+  ///   fallback pool), resolves that single CDN cloud node so the CDN scanner
+  ///   still runs and reports live progress.
+  /// - Local / custom nodes always return an empty list and connect as-is.
+  Future<List<Config>> _buildLocationAttempts(
+    CdnCancelToken cancelToken,
+  ) async {
     final current = ref.read(currentConfigProvider);
-    if (current == null ||
-        !current.isCloud ||
-        CloudLocationGroup.keyFor(current) != code) {
-      appLog('[Connect] location flow skipped: current node is not in '
-          'the selected location ($code)');
-      return const [];
-    }
-
-    // Strictly this location's cloud nodes, nothing else.
-    final group = ref
-        .read(currentConfigsListProvider)
-        .where((c) => c.isCloud && CloudLocationGroup.keyFor(c) == code)
-        .toList();
-    if (group.isEmpty) return const [];
+    if (current == null || !current.isCloud) return const [];
 
     final cdnProbe =
         sl.isRegistered<CdnProbeDatasrc>() ? sl<CdnProbeDatasrc>() : null;
+    final code = ref.read(selectedCloudLocationProvider);
+
+    final List<Config> group;
+    if (code != null) {
+      if (CloudLocationGroup.keyFor(current) != code) {
+        appLog(
+          '[Connect] location flow skipped: current node is not in '
+          'the selected location ($code)',
+        );
+        return const [];
+      }
+      group =
+          ref
+              .read(currentConfigsListProvider)
+              .where((c) => c.isCloud && CloudLocationGroup.keyFor(c) == code)
+              .toList();
+    } else if (cdnProbe != null && cdnProbe.isCdnCapable(current)) {
+      group = <Config>[current];
+    } else {
+      return const [];
+    }
+    if (group.isEmpty) return const [];
+
     final cdnNodes = <Config>[];
     final directNodes = <Config>[];
     for (final node in group) {
@@ -298,8 +305,9 @@ class ConnectionAdapter extends _$ConnectionAdapter
         }),
       );
       if (!ref.mounted || cancelToken.isCancelled) return const [];
-      final reachable = results.where((r) => r.delay > 0).toList()
-        ..sort((a, b) => a.delay.compareTo(b.delay));
+      final reachable =
+          results.where((r) => r.delay > 0).toList()
+            ..sort((a, b) => a.delay.compareTo(b.delay));
       final unreachable = results.where((r) => r.delay <= 0).toList();
       orderedDirect.addAll([
         ...reachable.map((r) => r.node),
@@ -311,6 +319,15 @@ class ConnectionAdapter extends _$ConnectionAdapter
 
     final ordered = [...cdnNodes, ...orderedDirect];
     final progressNotifier = ref.read(cdnScanProgressProvider.notifier);
+    if (ref.mounted && !cancelToken.isCancelled) {
+      progressNotifier.update(
+        const CdnScanProgress(
+          stage: CdnScanStage.sampling,
+          scanned: 0,
+          total: 1,
+        ),
+      );
+    }
     try {
       final resolved = await _resolveCdnLocation.call(
         ResolveCdnLocationParams(
@@ -503,7 +520,9 @@ class ConnectionAdapter extends _$ConnectionAdapter
     // The node that actually connected becomes the current config, so the UI
     // and the session metadata match what is running.
     if (connected.id != config.id && ref.mounted) {
-      await ref.read(currentConfigProvider.notifier).setCurrentConfig(connected);
+      await ref
+          .read(currentConfigProvider.notifier)
+          .setCurrentConfig(connected);
       if (!attempt.isLive) {
         if ((lastResult?.isRight() ?? false) && _tunnelOwnerId == myTunnelId) {
           await _stopQuietly();
