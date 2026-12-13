@@ -51,6 +51,9 @@ nav{position:sticky;top:0;z-index:60;background:var(--nav-bg);backdrop-filter:sa
 .sun{display:none}[data-theme="dark"] .sun{display:block}[data-theme="dark"] .moon{display:none}
 .nav-cta{height:38px;padding:0 16px;border-radius:999px;background:var(--text);color:var(--bg);font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:6px;transition:transform .2s ease}
 .nav-cta:hover{transform:translateY(-1px)}
+.lang-btn{height:38px;padding:0 12px;border-radius:999px;background:var(--chip);border:1px solid var(--border);color:var(--text);font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;transition:transform .2s ease,border-color .2s}
+.lang-btn:hover{transform:translateY(-1px);border-color:var(--violet)}
+.lang-btn svg{width:15px;height:15px;opacity:.8}
 .menu-btn{display:none}
 
 /* Mobile drawer */
@@ -278,3 +281,24 @@ footer{padding:64px 0 48px;color:var(--subtle);font-size:13.5px;font-weight:500}
   .rv{opacity:1;transform:none;transition:none}
   h1 .iri,.quota i,.pill .d{animation:none}
 }
+
+/* Persian (FA) & RTL support */
+[dir="rtl"]{
+  --font:"Vazirmatn","Vazir","Segoe UI",Tahoma,system-ui,-apple-system,sans-serif;
+}
+[dir="rtl"] body{line-height:1.75}
+[dir="rtl"] h1,[dir="rtl"] h2,[dir="rtl"] h3,[dir="rtl"] .brand{letter-spacing:0}
+[dir="rtl"] .brand canvas{margin:-6px -8px -6px -4px}
+[dir="rtl"] .brand-badge{margin-left:0;margin-right:4px}
+[dir="rtl"] .page-hero:not(.center) .lede{margin-left:auto;margin-right:0}
+[dir="rtl"] .store{padding:0 16px 0 20px;text-align:right}
+[dir="rtl"] .prose ul,[dir="rtl"] .prose ol{margin:8px 22px 16px 0}
+[dir="rtl"] .spec-row b{text-align:left}
+[dir="rtl"] .copy-box{direction:ltr}
+[dir="rtl"] .copy-box code{text-align:left}
+[dir="rtl"] .status-speed{align-items:flex-start}
+[dir="rtl"] .route{direction:ltr;justify-content:flex-end}
+[dir="rtl"] .ltr{direction:ltr;unicode-bidi:isolate}
+[dir="rtl"] .kicker{letter-spacing:0}
+[dir="rtl"] .console-label{letter-spacing:0}
+[dir="rtl"] .foot-col h4{letter-spacing:0}

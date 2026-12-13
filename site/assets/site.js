@@ -480,11 +480,17 @@ const grad = (a, b, c) => (ctx, w) => { const g = ctx.createLinearGradient(0, 0,
 const navOrb = addOrb($('#navOrb'), document.body.dataset.navMood || 'connected', { always: true });
 
 /* Home hero console (only on home page) */
+const isFa = root.lang === 'fa';
 const heroOrbEl = $('#heroOrb');
 const heroTimer = $('#heroTimer'), consoleEl = $('.console');
 const pill = $('#heroPill'), pillText = $('#heroPillText'), btn = $('#connectBtn'), errBtn = $('#errorBtn'), hint = $('#stageHint');
 let state = 'disconnected', connectedAt = 0, holdT = 0, errT = 0;
-const UI = {
+const UI = isFa ? {
+  disconnected: { pill: 'amber', label: 'قطع', btn: 'اتصال', cls: '' },
+  connecting:   { pill: 'lilac', label: 'در حال اتصال…', btn: 'لغو', cls: 'is-connecting' },
+  connected:    { pill: 'mint', label: 'متصل', btn: 'قطع اتصال', cls: 'is-connected' },
+  error:        { pill: 'rose', label: 'اتصال ناموفق', btn: 'تلاش مجدد', cls: '' }
+} : {
   disconnected: { pill: 'amber', label: 'Disconnected', btn: 'Connect', cls: '' },
   connecting:   { pill: 'lilac', label: 'Connecting…', btn: 'Cancel', cls: 'is-connecting' },
   connected:    { pill: 'mint', label: 'Connected', btn: 'Disconnect', cls: 'is-connected' },
@@ -609,17 +615,22 @@ if (menuBtn && mobileNav) {
   });
 }
 
-/* Copy buttons */
+/* Copy buttons & language preference */
+document.querySelectorAll('[data-lang-switch]').forEach(a => {
+  a.addEventListener('click', () => {
+    try { localStorage.setItem('vv-lang', a.getAttribute('data-lang-switch')); } catch (e) {}
+  });
+});
 document.querySelectorAll('[data-copy]').forEach(btnEl => {
   btnEl.addEventListener('click', async () => {
     const text = btnEl.getAttribute('data-copy');
     const orig = btnEl.textContent;
     try {
       await navigator.clipboard.writeText(text);
-      btnEl.textContent = 'Copied';
+      btnEl.textContent = isFa ? 'کپی شد' : 'Copied';
       setTimeout(() => { btnEl.textContent = orig; }, 1600);
     } catch (e) {
-      btnEl.textContent = 'Copy failed';
+      btnEl.textContent = isFa ? 'خطا در کپی' : 'Copy failed';
       setTimeout(() => { btnEl.textContent = orig; }, 1600);
     }
   });

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>پشتیبانی و حذف داده‌ها — VenderVPN</title>
+<meta name="description" content="راهنمای عیب‌یابی سریع، گزارش باگ در گیت‌هاب و مراحل حذف کامل داده‌های اپلیکیشن VenderVPN.">
+<meta name="theme-color" content="#F7F8FC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#06070B" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://site.sites-vender.flutterdevs.top/fa/support/">
+<link rel="alternate" hreflang="en" href="https://site.sites-vender.flutterdevs.top/support/">
+<link rel="alternate" hreflang="fa" href="https://site.sites-vender.flutterdevs.top/fa/support/">
+<link rel="alternate" hreflang="x-default" href="https://site.sites-vender.flutterdevs.top/support/">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VenderVPN">
+<meta property="og:title" content="پشتیبانی و حذف داده‌ها — VenderVPN">
+<meta property="og:description" content="راهنمای عیب‌یابی سریع، گزارش باگ در گیت‌هاب و مراحل حذف کامل داده‌های اپلیکیشن VenderVPN.">
+<meta property="og:url" content="https://site.sites-vender.flutterdevs.top/fa/support/">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+<link rel="stylesheet" href="/assets/styles.css">
+<script>
+(function(){try{var t=localStorage.getItem('vv-theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+</script>
+</head>
+<body data-nav-mood="connected">
+
+<nav>
+  <div class="wrap nav-in">
+    <a class="brand" href="/fa/" aria-label="VenderVPN home">
+      <canvas id="navOrb" aria-hidden="true"></canvas>
+      VenderVPN
+      <span class="brand-badge">بتا</span>
+    </a>
+    <div class="nav-links" aria-label="Primary navigation">
+      <a href="/fa/">خانه</a>
+      <a href="/fa/features/">امکانات</a>
+      <a href="/fa/download/">دانلود</a>
+      <a href="/fa/faq/">سوالات متداول</a>
+      <a href="/fa/support/" class="active" aria-current="page">پشتیبانی</a>
+    </div>
+    <div class="nav-right">
+      <a class="lang-btn" href="/support/" data-lang-switch="en" aria-label="Switch to English">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18"/></svg>
+        <span>EN</span>
+      </a>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="تغییر تم روشن و تاریک">
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <a class="nav-cta" href="/fa/download/">دانلود</a>
+      <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="باز کردن منو" aria-expanded="false" aria-controls="mobileNav">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+    <a href="/fa/">خانه</a>
+    <a href="/fa/features/">امکانات</a>
+    <a href="/fa/download/">دانلود</a>
+    <a href="/fa/faq/">سوالات متداول</a>
+    <a href="/fa/support/" class="active" aria-current="page">پشتیبانی</a>
+    <a href="/fa/privacy/">حریم خصوصی</a>
+    <a href="/fa/terms/">قوانین استفاده</a>
+    <a href="/support/">English (EN)</a>
+  </div>
+</nav>
+
+<main id="top">
+  <section class="page-hero">
+    <div class="wrap-narrow">
+      <div class="eyebrow rv"><span class="pill lilac"><span class="d"></span>راهنما و عیب‌یابی</span></div>
+      <h1 class="rv">کمک می‌خواهید؟<br><span class="iri">کنار شما هستیم.</span></h1>
+      <p class="lede rv">راه‌حل‌های سریع برای شبکه‌های محدود، نحوه گزارش باگ و راهنمای حذف داده‌ها.</p>
+    </div>
+  </section>
+
+  <section class="sec-sm">
+    <div class="wrap-narrow">
+      <div class="grid-2">
+        <div class="card tile compact rv">
+          <span class="pill amber tag"><span class="d"></span>قطع اتصال یا کندی سرعت</span>
+          <h3>این ۳ مورد را سریع بررسی کنید</h3>
+          <p>۱. به <strong>تنظیمات &larr; ابزارها و نودها &larr; حالت CDN</strong> بروید و برای وای‌فای یا اپراتور فعلی یک اسکن آی‌پی تمیز تازه بگیرید.</p>
+          <p>۲. مطمئن شوید <strong>فرگمنت TLS</strong> روی <code class="ltr">TCP 1-3</code> (امن برای کلودفلر) باشد؛ یا برای سرورهای مستقیم بدون CDN حالت <code class="ltr">TLS 10-20</code> را امتحان کنید.</p>
+          <p>۳. در لیست سرورها <strong>پینگ همه</strong> را بزنید و سریع‌ترین سرور را انتخاب کنید.</p>
+        </div>
+
+        <div class="card tile compact rv">
+          <span class="pill mint tag"><span class="d"></span>گزارش باگ</span>
+          <h3>ثبت Issue در گیت‌هاب</h3>
+          <p>اگر با کرش، مشکل مسیریابی یا ایراد ظاهری روبه‌رو شدید، جزئیات زیر را در گیت‌هاب ثبت کنید تا سریع بررسی و رفع شود.</p>
+          <div class="cta-row left" style="margin-top:20px">
+            <a class="btn-primary" href="https://github.com/Omidbabadi/vendervpn/issues" target="_blank" rel="noopener">باز کردن GitHub Issues</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="card prose rv" style="margin-top:24px">
+        <h2>در گزارش باگ چه اطلاعاتی بفرستید؟</h2>
+        <ul>
+          <li><strong>نسخه و شماره بیلد اپلیکیشن:</strong> از مسیر تنظیمات &larr; درباره برنامه (مثلاً <code class="ltr">v1.0.0-beta.1 Build #21</code>).</li>
+          <li><strong>مدل گوشی و نسخه اندروید:</strong> مثلاً Android 14.</li>
+          <li><strong>نوع اینترنت و سرور:</strong> وای‌فای یا اپراتور موبایل، سرور ابری یا کانفیگ شخصی، و وضعیت فرگمنت TLS یا اسکنر CDN.</li>
+          <li><strong>لاگ پاک‌سازی‌شده هسته:</strong> بلافاصله پس از خطا، به <strong>تنظیمات &larr; لاگ هسته</strong> بروید و خطوط خطا را کپی کنید (پیش از ارسال عمومی، دامنه یا UUID سرور شخصی خود را حذف کنید).</li>
+        </ul>
+
+        <h2 id="data-deletion">حذف حساب و داده‌ها</h2>
+        <p>VenderVPN نام، ایمیل، رمز عبور یا لاگ مرور وب ذخیره نمی‌کند. با این حال کنترل کامل داده‌های محلی و رکورد نشست ناشناس در اختیار شماست:</p>
+        <ol>
+          <li><strong>حذف فوری داده‌های گوشی:</strong> در گوشی اندرویدی وارد <strong>Settings &rarr; Apps &rarr; VenderVPN &rarr; Storage &rarr; Clear Storage</strong> شوید (یا اپ را حذف کنید). تمام کانفیگ‌ها، سابسکریپشن‌ها، کش اسکنر و تنظیمات فوراً پاک می‌شوند.</li>
+          <li><strong>حذف رکورد سهمیه ناشناس در سرور:</strong> اگر مایلید رکورد نشست سهمیه ناشناس شما پیش از چرخش خودکار از سرور پاک شود، یک درخواست در <a href="https://github.com/Omidbabadi/vendervpn/issues" target="_blank" rel="noopener">GitHub Issues</a> با عنوان <code class="ltr">Data Deletion Request</code> ثبت کنید (لینک سرورهای خصوصی خود را ارسال نکنید). درخواست‌ها حداکثر طی ۷ روز انجام می‌شوند.</li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="/fa/">VenderVPN</a>
+        <p>وی‌پی‌ان سریع و ضدسانسور V2Ray و Xray برای اندروید. ۵۰۰ مگابایت حجم ابری رایگان در روز، کانفیگ‌های شخصی نامحدود و یک گوی زنده که حال اتصال شما را نشان می‌دهد.</p>
+      </div>
+      <div class="foot-col">
+        <h4>محصول</h4>
+        <a href="/fa/features/">امکانات</a>
+        <a href="/fa/download/">دانلود APK</a>
+        <a href="/fa/faq/">سوالات متداول</a>
+      </div>
+      <div class="foot-col">
+        <h4>پشتیبانی</h4>
+        <a href="/fa/support/">عیب‌یابی و راهنما</a>
+        <a href="/fa/support/#data-deletion">حذف داده‌ها</a>
+        <a href="https://github.com/Omidbabadi/vendervpn/issues" target="_blank" rel="noopener">گزارش باگ در گیت‌هاب</a>
+      </div>
+      <div class="foot-col">
+        <h4>حقوقی</h4>
+        <a href="/fa/privacy/">حریم خصوصی</a>
+        <a href="/fa/terms/">قوانین استفاده</a>
+        <a href="/support/" data-lang-switch="en">English Version</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>&copy; <span data-year>2026</span> VenderVPN. تمامی حقوق محفوظ است.</span>
+      <span>ساخته‌شده برای اندروید &middot; مبتنی بر هسته Xray-core</span>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/site.js" defer></script>
+</body>
+</html>

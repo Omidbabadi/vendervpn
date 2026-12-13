@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://site.sites-vender.flutterdevs.top/</loc><priority>1.0</priority></url>
-  <url><loc>https://site.sites-vender.flutterdevs.top/features/</loc><priority>0.9</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/</loc><priority>1.0</priority></url>
   <url><loc>https://site.sites-vender.flutterdevs.top/download/</loc><priority>0.9</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/download/</loc><priority>0.9</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/features/</loc><priority>0.9</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/features/</loc><priority>0.9</priority></url>
   <url><loc>https://site.sites-vender.flutterdevs.top/privacy/</loc><priority>0.7</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/privacy/</loc><priority>0.7</priority></url>
   <url><loc>https://site.sites-vender.flutterdevs.top/terms/</loc><priority>0.7</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/terms/</loc><priority>0.7</priority></url>
   <url><loc>https://site.sites-vender.flutterdevs.top/faq/</loc><priority>0.7</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/faq/</loc><priority>0.7</priority></url>
   <url><loc>https://site.sites-vender.flutterdevs.top/support/</loc><priority>0.7</priority></url>
+  <url><loc>https://site.sites-vender.flutterdevs.top/fa/support/</loc><priority>0.7</priority></url>
 </urlset>
