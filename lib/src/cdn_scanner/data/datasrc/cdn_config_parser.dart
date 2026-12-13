@@ -76,6 +76,13 @@ class CdnConfigParser {
         return outbound;
       }
     }
+    // Fallback for imported/custom configs whose proxy outbound uses a custom tag.
+    for (final outbound in outbounds) {
+      if (outbound is Map<String, dynamic> &&
+          _supportedProtocols.contains(outbound['protocol'])) {
+        return outbound;
+      }
+    }
     return null;
   }
 

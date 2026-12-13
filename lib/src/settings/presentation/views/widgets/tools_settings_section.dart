@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/views/cdn_scanner_sheet.dart';
 import 'package:vendervpn/src/logs/presentation/views/logs_view.dart';
 import 'package:vendervpn/src/settings/presentation/utils/settings_strings.dart';
 import 'package:vendervpn/src/settings/presentation/views/widgets/backup_restore_sheet.dart';
@@ -21,6 +22,18 @@ class ToolsSettingsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _ActionCard(
+          icon: Icons.radar_rounded,
+          iconBg: Colours.pastelMintBg,
+          iconFg: Colours.pastelMintFg,
+          title: s.cdnScannerTitle,
+          subtitle: s.cdnScannerSubtitle,
+          onTap: () {
+            HapticFeedback.lightImpact();
+            CdnScannerSheet.show(context);
+          },
+        ),
+        const SizedBox(height: 14),
         _ActionCard(
           icon: Icons.network_check_rounded,
           iconBg: Colours.pastelLilacBg,

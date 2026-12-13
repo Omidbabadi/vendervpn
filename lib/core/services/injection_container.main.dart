@@ -27,7 +27,10 @@ Future<void> _cdnScannerInit() async {
     ..registerLazySingleton(
       () => CdnScannerEngine(() => sl<CdnCandidatePlanner>(), sl(), sl()),
     )
-    ..registerLazySingleton(() => CdnProbeDatasrc(sl(), sl(), sl<V2ray>()))
+    ..registerLazySingleton(() => const CdnNetworkFingerprint())
+    ..registerLazySingleton(
+      () => CdnProbeDatasrc(sl(), sl(), sl<V2ray>(), cacheHelper: sl()),
+    )
     ..registerLazySingleton(() => CdnCacheDatasrc(sl()))
     ..registerLazySingleton<CdnScannerRepo>(
       () => CdnScannerRepoImpl(
@@ -36,6 +39,8 @@ Future<void> _cdnScannerInit() async {
         sl(),
         () async => (await sl<GetServiceState>().call())?.isRunning ?? false,
         () async => sl<Disconnect>().call(),
+        networkFingerprint: sl(),
+        cidrSource: sl(),
       ),
     )
     ..registerLazySingleton(() => ResolveCdnConfig(sl()))

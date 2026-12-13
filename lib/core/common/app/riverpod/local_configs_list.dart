@@ -458,6 +458,17 @@ class LocalConfigsList extends Notifier<List<Config>> {
     ];
   }
 
+  /// Replaces a local node in state and persists the updated list to storage
+  /// (used e.g. when applying a scanned Clean IP to a local Cloudflare node).
+  Future<void> replaceAndPersistConfig(Config updatedConfig) async {
+    final updated = [
+      for (final config in state)
+        if (config.id == updatedConfig.id) updatedConfig else config,
+    ];
+    state = updated;
+    await _persistState(updated);
+  }
+
   Future<void> _persistState(List<Config> list) async {
     final result = await _saveLocalNodes(list);
     result.fold(

@@ -19,10 +19,12 @@ import 'package:vendervpn/core/services/injection_container.dart';
 import 'package:vendervpn/core/utils/app_log.dart';
 import 'package:vendervpn/core/utils/typedefs.dart';
 import 'package:vendervpn/src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_cancel_token.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/repo/cdn_scanner_repo.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/usecases/get_connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/usecases/resolve_cdn_location.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/cdn_scan_progress_provider.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
 import 'package:vendervpn/src/connection/domain/usecase/connect.dart';
 import 'package:vendervpn/src/connection/domain/usecase/disconnect.dart';
@@ -74,6 +76,8 @@ class ConnectionAdapter extends _$ConnectionAdapter
     final cdnRepo = sl.isRegistered<CdnScannerRepo>() ? sl<CdnScannerRepo>() : null;
     cdnRepo?.setDisconnectHandler(_disconnectForCdnScan);
     ref.onDispose(() {
+      _activeCdnCancelToken?.cancel();
+      _activeCdnCancelToken = null;
       cdnRepo?.setDisconnectHandler(null);
       WidgetsBinding.instance.removeObserver(this);
       status.removeListener(_onServiceStatus);
@@ -100,6 +104,7 @@ class ConnectionAdapter extends _$ConnectionAdapter
 
   /// The current attempt; null once it's stopped or settled.
   ConnectAttempt? _attempt;
+  CdnCancelToken? _activeCdnCancelToken;
   bool _isWaitingForAd = false;
   bool _isSettlingStop = false;
 
@@ -237,11 +242,11 @@ class ConnectionAdapter extends _$ConnectionAdapter
   /// no location applies (no location chosen, or a local node is selected),
   /// in which case the current config is connected as-is.
   ///
-  /// Flow: ping every node of the location, then hand them (reachable first,
-  /// fastest first) to the CDN checker. CDN-capable nodes get a scanned clean
-  /// IP and lead the list; the rest of the location follows as fallbacks.
-  /// With no CDN-capable node the list is simply ping-ordered.
-  Future<List<Config>> _buildLocationAttempts() async {
+  /// Flow: separate CDN-capable nodes from direct nodes so we never waste 2.5s
+  /// pinging blocked raw Cloudflare addresses before scanning. Non-CDN nodes
+  /// are ping-ranked, while CDN-capable nodes go straight to the CDN scanner
+  /// (with live progress + cooperative cancellation) and lead the final list.
+  Future<List<Config>> _buildLocationAttempts(CdnCancelToken cancelToken) async {
     final code = ref.read(selectedCloudLocationProvider);
     if (code == null) return const [];
 
@@ -265,34 +270,66 @@ class ConnectionAdapter extends _$ConnectionAdapter
         .toList();
     if (group.isEmpty) return const [];
 
-    final listNotifier = ref.read(currentConfigsListProvider.notifier);
-    final ping = sl<PingNodes>();
-    final results = await Future.wait(
-      group.map((node) async {
-        final delay = await ping
-            .single(node)
-            .timeout(const Duration(milliseconds: 2500), onTimeout: () => -1);
-        listNotifier.updateConfigPing(node.id, delay);
-        return (node: node.copyWith(ping: delay), delay: delay);
-      }),
-    );
-    if (!ref.mounted) return const [];
+    final cdnProbe =
+        sl.isRegistered<CdnProbeDatasrc>() ? sl<CdnProbeDatasrc>() : null;
+    final cdnNodes = <Config>[];
+    final directNodes = <Config>[];
+    for (final node in group) {
+      if (cdnProbe != null && cdnProbe.isCdnCapable(node)) {
+        cdnNodes.add(node);
+      } else {
+        directNodes.add(node);
+      }
+    }
 
-    // Reachable nodes by ping, then unreachable ones last (still tried as a
-    // final resort: a direct ping can fail where a CDN route works).
-    final reachable = results.where((r) => r.delay > 0).toList()
-      ..sort((a, b) => a.delay.compareTo(b.delay));
-    final unreachable = results.where((r) => r.delay <= 0).toList();
-    final ordered = [
-      ...reachable.map((r) => r.node),
-      ...unreachable.map((r) => r.node),
-    ];
+    // Ping only direct (non-CDN) nodes up-front; CDN nodes get verified/scanned
+    // on clean edge IPs directly instead of burning 2.5s on blocked raw IPs.
+    final orderedDirect = <Config>[];
+    if (directNodes.isNotEmpty) {
+      final listNotifier = ref.read(currentConfigsListProvider.notifier);
+      final ping = sl<PingNodes>();
+      final results = await Future.wait(
+        directNodes.map((node) async {
+          final delay = await ping
+              .single(node)
+              .timeout(const Duration(milliseconds: 2500), onTimeout: () => -1);
+          if (ref.mounted) listNotifier.updateConfigPing(node.id, delay);
+          return (node: node.copyWith(ping: delay), delay: delay);
+        }),
+      );
+      if (!ref.mounted || cancelToken.isCancelled) return const [];
+      final reachable = results.where((r) => r.delay > 0).toList()
+        ..sort((a, b) => a.delay.compareTo(b.delay));
+      final unreachable = results.where((r) => r.delay <= 0).toList();
+      orderedDirect.addAll([
+        ...reachable.map((r) => r.node),
+        ...unreachable.map((r) => r.node),
+      ]);
+    }
 
-    final resolved = await _resolveCdnLocation.call(
-      ResolveCdnLocationParams(nodes: ordered, mode: _getConnectionMode.call()),
-    );
-    if (!ref.mounted) return const [];
-    return resolved.fold((_) => ordered, (list) => list);
+    if (cdnNodes.isEmpty) return orderedDirect;
+
+    final ordered = [...cdnNodes, ...orderedDirect];
+    final progressNotifier = ref.read(cdnScanProgressProvider.notifier);
+    try {
+      final resolved = await _resolveCdnLocation.call(
+        ResolveCdnLocationParams(
+          nodes: ordered,
+          mode: _getConnectionMode.call(),
+          cancelToken: cancelToken,
+          onProgress: (progress) {
+            if (ref.mounted && !cancelToken.isCancelled) {
+              progressNotifier.update(progress);
+            }
+          },
+        ),
+      );
+      if (!ref.mounted || cancelToken.isCancelled) return const [];
+      final List<Config> result = resolved.fold((_) => ordered, (list) => list);
+      return result;
+    } finally {
+      if (ref.mounted) progressNotifier.clear();
+    }
   }
 
   /// Connects to the selected node.
@@ -302,7 +339,10 @@ class ConnectionAdapter extends _$ConnectionAdapter
   Future<void> startConnection({bool watchRewardedAd = false}) async {
     // Claim the attempt slot IMMEDIATELY so any concurrent startConnection()
     // or stopConnection() during location ping / CDN scan / quota check
-    // cleanly cancels the earlier call.
+    // cleanly cancels the earlier call (including any in-flight CDN sockets).
+    _activeCdnCancelToken?.cancel();
+    final cancelToken = CdnCancelToken();
+    _activeCdnCancelToken = cancelToken;
     final attempt = ConnectAttempt(_isLive);
     _attempt = attempt;
     _isWaitingForAd = false;
@@ -314,7 +354,10 @@ class ConnectionAdapter extends _$ConnectionAdapter
     // The location's nodes, best first: CDN-capable nodes (scanned clean IP)
     // lead, the rest follow as fallbacks. Empty = just connect the current
     // config (local node, or no location chosen).
-    final attempts = await _buildLocationAttempts();
+    final attempts = await _buildLocationAttempts(cancelToken);
+    if (identical(_activeCdnCancelToken, cancelToken)) {
+      _activeCdnCancelToken = null;
+    }
     if (!attempt.isLive) return;
     if (attempts.isNotEmpty) {
       await ref
@@ -670,6 +713,9 @@ class ConnectionAdapter extends _$ConnectionAdapter
 
   @override
   Future<void> stopConnection() async {
+    _activeCdnCancelToken?.cancel();
+    _activeCdnCancelToken = null;
+    if (ref.mounted) ref.read(cdnScanProgressProvider.notifier).clear();
     final strategy = _active;
     _active = null;
     strategy?.onStopping();

@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 /// Supplies the CIDR ranges to sample for a given CDN provider id.
@@ -44,16 +46,102 @@ class BundledCdnCidrSource implements CdnCidrSource {
     '131.0.72.0/22',
   ];
 
+  static const List<String> gcoreIpv4Cidrs = [
+    '92.223.64.0/19',
+    '92.223.96.0/19',
+    '92.38.128.0/18',
+    '5.188.184.0/21',
+    '199.247.0.0/16',
+  ];
+
+  static const List<String> fastlyIpv4Cidrs = [
+    '151.101.0.0/16',
+    '199.232.0.0/16',
+    '146.75.0.0/16',
+    '23.235.32.0/20',
+  ];
+
   /// Returns true if [ip] is a valid IPv4 address within Cloudflare's
   /// published IPv4 CIDR ranges.
-  static bool isCloudflareIp(String? ip) {
+  static bool isCloudflareIp(String? ip) => _isIpInAny(ip, cloudflareIpv4Cidrs);
+
+  static bool isGcoreIp(String? ip) => _isIpInAny(ip, gcoreIpv4Cidrs);
+
+  static bool isFastlyIp(String? ip) => _isIpInAny(ip, fastlyIpv4Cidrs);
+
+  static bool _isIpInAny(String? ip, List<String> cidrs) {
     if (ip == null) return false;
     final parsed = _parseIpv4(ip.trim());
     if (parsed == null) return false;
-    for (final cidr in cloudflareIpv4Cidrs) {
+    for (final cidr in cidrs) {
       if (_ipv4InCidr(parsed, cidr)) return true;
     }
     return false;
+  }
+
+  /// Parses user-provided newline/comma/space-separated IPv4 addresses and
+  /// IPv4 CIDR blocks, filtering out invalid, loopback, or private RFC1918 IPs.
+  static ({List<String> ips, List<String> cidrs}) parseCustomInput(String raw) {
+    final ips = <String>{};
+    final cidrs = <String>{};
+    final tokens = raw.split(RegExp(r'[\s,;]+'));
+    for (final rawToken in tokens) {
+      final token = rawToken.trim();
+      if (token.isEmpty || token.startsWith('#')) continue;
+      if (token.contains('/')) {
+        final parts = token.split('/');
+        if (parts.length != 2) continue;
+        final prefix = int.tryParse(parts[1]);
+        final parsed = _parseIpv4(parts[0]);
+        if (parsed == null || prefix == null || prefix < 8 || prefix > 32) {
+          continue;
+        }
+        if (_isPrivateOrReserved(parsed)) continue;
+        if (prefix == 32) {
+          ips.add(parts[0]);
+        } else {
+          cidrs.add('${parts[0]}/$prefix');
+        }
+      } else {
+        final parsed = _parseIpv4(token);
+        if (parsed == null || _isPrivateOrReserved(parsed)) continue;
+        ips.add(token);
+      }
+    }
+    return (ips: ips.toList(), cidrs: cidrs.toList());
+  }
+
+  static bool _isPrivateOrReserved(int ip) {
+    final a = (ip >> 24) & 0xFF;
+    final b = (ip >> 16) & 0xFF;
+    if (a == 0 || a == 10 || a == 127) return true;
+    if (a == 169 && b == 254) return true;
+    if (a == 172 && b >= 16 && b <= 31) return true;
+    if (a == 192 && b == 168) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+
+  /// Best-effort fetch of Cloudflare's live published IPv4 CIDR list with a
+  /// short timeout. Returns `null` on failure so callers keep bundled ranges.
+  Future<List<String>?> fetchRemoteCloudflareCidrs({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client
+          .getUrl(Uri.parse('https://www.cloudflare.com/ips-v4'))
+          .timeout(timeout);
+      final resp = await req.close().timeout(timeout);
+      if (resp.statusCode != 200) return null;
+      final body = await resp.transform(utf8.decoder).join().timeout(timeout);
+      final parsed = parseCustomInput(body);
+      return parsed.cidrs.isEmpty ? null : parsed.cidrs;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   static int? _parseIpv4(String ip) {
@@ -97,6 +185,10 @@ class BundledCdnCidrSource implements CdnCidrSource {
     switch (providerId) {
       case 'cloudflare':
         return _cloudflareIpv4;
+      case 'gcore':
+        return gcoreIpv4Cidrs;
+      case 'fastly':
+        return fastlyIpv4Cidrs;
       default:
         return const [];
     }
@@ -107,6 +199,10 @@ class BundledCdnCidrSource implements CdnCidrSource {
     switch (providerId) {
       case 'cloudflare':
         return _cloudflareSeeds;
+      case 'gcore':
+        return gcoreIpv4Cidrs;
+      case 'fastly':
+        return fastlyIpv4Cidrs;
       default:
         return const [];
     }
@@ -135,12 +231,12 @@ class BundledCdnCidrSource implements CdnCidrSource {
       }
     }
 
-    // Expand each CIDR into its set of possible /24 base addresses, then
-    // shuffle across all CIDRs combined so the sample isn't biased toward
-    // the first (usually largest) range.
+    // Expand each CIDR into uniformly sampled /24 base addresses, then shuffle
+    // across all CIDRs combined so large blocks (/13, /14) are sampled across
+    // their entire space instead of only their lowest subnets.
     final allSubnetBases = <String>[];
     for (final cidr in cidrs) {
-      allSubnetBases.addAll(_subnet24BasesFor(cidr));
+      allSubnetBases.addAll(_subnet24BasesFor(cidr, random));
     }
     allSubnetBases.shuffle(random);
 
@@ -154,22 +250,27 @@ class BundledCdnCidrSource implements CdnCidrSource {
     return result;
   }
 
-  /// All `/24` base addresses (e.g. `'104.16.1'`) contained in [cidr].
-  /// Caps the expansion for very large blocks (e.g. `/13`) so this stays
-  /// cheap; a random subset of that cap's worth of bases is still plenty
-  /// of diversity for sampling purposes.
-  static const int _maxBasesPerCidr = 4096;
+  /// `/24` base addresses (e.g. `'104.16.1'`) contained in [cidr].
+  /// For very large blocks (larger than [_maxBasesPerCidr] `/24`s), samples
+  /// uniformly across the entire `[0, subnetCount)` range so upper `/24`s are
+  /// equally represented.
+  static const int _maxBasesPerCidr = 512;
 
-  List<String> _subnet24BasesFor(String cidr) {
+  List<String> _subnet24BasesFor(String cidr, Random random) {
     final parts = cidr.split('/');
     if (parts.length != 2) return const [];
     final prefix = int.tryParse(parts[1]);
     if (prefix == null || prefix > 32 || prefix < 0) return const [];
-    final octets = parts[0].split('.').map(int.parse).toList();
-    if (octets.length != 4) return const [];
+    final octets = parts[0].split('.').map(int.tryParse).toList();
+    if (octets.length != 4 || octets.any((o) => o == null || o < 0 || o > 255)) {
+      return const [];
+    }
 
     final baseInt =
-        (octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3];
+        (octets[0]! << 24) |
+        (octets[1]! << 16) |
+        (octets[2]! << 8) |
+        octets[3]!;
     final hostBits = 32 - prefix;
     // Number of /24 subnets in this block (at least 1).
     final subnet24Bits = hostBits > 8 ? hostBits - 8 : 0;
@@ -177,14 +278,27 @@ class BundledCdnCidrSource implements CdnCidrSource {
     final maskedBase = baseInt & (prefix == 0 ? 0 : (0xFFFFFFFF << hostBits));
 
     final bases = <String>[];
-    final cap = min(subnetCount, _maxBasesPerCidr);
-    for (var i = 0; i < cap; i++) {
-      final subnetBase = maskedBase + (i << 8);
-      final a = (subnetBase >> 24) & 0xFF;
-      final b = (subnetBase >> 16) & 0xFF;
-      final c = (subnetBase >> 8) & 0xFF;
-      bases.add('$a.$b.$c');
+    if (subnetCount <= _maxBasesPerCidr) {
+      for (var i = 0; i < subnetCount; i++) {
+        bases.add(_formatSubnet24(maskedBase + (i << 8)));
+      }
+      return bases;
+    }
+
+    final picked = <int>{};
+    while (picked.length < _maxBasesPerCidr) {
+      picked.add(random.nextInt(subnetCount));
+    }
+    for (final offset in picked) {
+      bases.add(_formatSubnet24(maskedBase + (offset << 8)));
     }
     return bases;
+  }
+
+  String _formatSubnet24(int subnetBase) {
+    final a = (subnetBase >> 24) & 0xFF;
+    final b = (subnetBase >> 16) & 0xFF;
+    final c = (subnetBase >> 8) & 0xFF;
+    return '$a.$b.$c';
   }
 }

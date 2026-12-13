@@ -81,6 +81,7 @@ import '../../src/cdn_scanner/data/datasrc/cdn_candidate_planner.dart';
 import '../../src/cdn_scanner/data/datasrc/cdn_candidate_prober.dart';
 import '../../src/cdn_scanner/data/datasrc/cdn_cidr_source.dart';
 import '../../src/cdn_scanner/data/datasrc/cdn_config_parser.dart';
+import '../../src/cdn_scanner/data/datasrc/cdn_network_fingerprint.dart';
 import '../../src/cdn_scanner/data/datasrc/cdn_probe_datasrc.dart';
 import '../../src/cdn_scanner/data/datasrc/cdn_scanner_engine.dart';
 import '../../src/cdn_scanner/data/datasrc/cdn_throughput_tester.dart';

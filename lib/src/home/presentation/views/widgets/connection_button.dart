@@ -4,6 +4,8 @@ import 'package:vendervpn/core/common/app/riverpod/theme/current_theme.dart';
 import 'package:vendervpn/core/res/styles/colors.dart';
 import 'package:vendervpn/core/widgets/orb_face_widget.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
+import 'package:vendervpn/src/cdn_scanner/domain/entities/cdn_scan_progress.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/cdn_scan_progress_provider.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 
@@ -37,9 +39,11 @@ class _ConnectionButtonState extends ConsumerState<ConnectionButton> {
     final adapter = ref.watch(connectionAdapterProvider.notifier);
     final connectionState = ref.watch(connectionAdapterProvider);
     final connectionMode = ref.watch(connectionModeProvider);
+    final scanProgress = ref.watch(cdnScanProgressProvider);
 
     ref.watch(currentThemeProvider);
     final l10n = AppLocalizations.of(context)!;
+    final isFa = Localizations.localeOf(context).languageCode == 'fa';
     final textColor = Colours.classicAdabtiveTextColor(context);
 
     final isConnected = connectionState is ConnectionStateConnected;
@@ -59,7 +63,7 @@ class _ConnectionButtonState extends ConsumerState<ConnectionButton> {
         isConnected
             ? l10n.disconnect
             : isConnecting
-            ? l10n.connecting
+            ? _connectingLabel(l10n, scanProgress, isFa: isFa)
             : l10n.connect;
 
     return Column(
@@ -145,5 +149,33 @@ class _ConnectionButtonState extends ConsumerState<ConnectionButton> {
         ),
       ],
     );
+  }
+
+  String _connectingLabel(
+    AppLocalizations l10n,
+    CdnScanProgress? progress, {
+    required bool isFa,
+  }) {
+    if (progress == null) return l10n.connecting;
+    final bestMs = progress.bestResult?.avgLatencyMs;
+    final bestSuffix =
+        bestMs != null && bestMs > 0 ? ' • ${bestMs.round()} ms' : '';
+    return switch (progress.stage) {
+      CdnScanStage.sampling =>
+        isFa ? 'آماده‌سازی اسکنر CDN...' : 'Preparing CDN scan...',
+      CdnScanStage.handshakeProbe =>
+        isFa
+            ? 'اسکن IP تمیز (${progress.scanned}/${progress.total})$bestSuffix'
+            : 'Scanning IPs (${progress.scanned}/${progress.total})$bestSuffix',
+      CdnScanStage.delayVerification =>
+        isFa
+            ? 'تست تونل (${progress.scanned}/${progress.total})$bestSuffix'
+            : 'Verifying (${progress.scanned}/${progress.total})$bestSuffix',
+      CdnScanStage.throughputProbe =>
+        isFa
+            ? 'تست سرعت (${progress.scanned}/${progress.total})'
+            : 'Speed Test (${progress.scanned}/${progress.total})',
+      CdnScanStage.done => l10n.connecting,
+    };
   }
 }

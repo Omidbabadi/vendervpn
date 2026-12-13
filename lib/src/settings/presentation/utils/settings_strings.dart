@@ -121,6 +121,14 @@ class SettingsStrings {
   String get toolsSectionTitle =>
       isFa ? 'ابزارها و عیب‌یابی' : 'Tools & Diagnostics';
 
+  String get cdnScannerTitle =>
+      isFa ? 'اسکنر IP تمیز CDN' : 'CDN Clean IP Scanner';
+
+  String get cdnScannerSubtitle =>
+      isFa
+          ? 'یافتن سریع‌ترین IP تمیز Cloudflare برای نودهای ابری و محلی'
+          : 'Find & apply fastest clean Cloudflare IPs for cloud & local nodes';
+
   String get diagnosticsTitle =>
       isFa ? 'عیب‌یابی شبکه' : 'Network Diagnostics';
 

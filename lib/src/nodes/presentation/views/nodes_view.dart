@@ -13,6 +13,7 @@ import 'package:vendervpn/core/widgets/dot_matrix_text.dart';
 import 'package:vendervpn/l10n/app_localizations.dart';
 import 'package:vendervpn/src/cdn_scanner/domain/entities/connection_mode.dart';
 import 'package:vendervpn/src/cdn_scanner/presentation/app/adapter/connection_mode_provider.dart';
+import 'package:vendervpn/src/cdn_scanner/presentation/views/cdn_scanner_sheet.dart';
 import 'package:vendervpn/src/configs/presention/app/adapter/configs_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/connection_adapter.dart';
 import 'package:vendervpn/src/connection/presention/adapter/ping_nodes_provider.dart';
@@ -584,6 +585,40 @@ class _NodesViewState extends ConsumerState<NodesView> {
                             .setMode(ConnectionMode.aggressive);
                         Navigator.of(sheetContext).pop();
                       },
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          side: BorderSide(
+                            color: Colours.orbViolet.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.of(sheetContext).pop();
+                          CdnScannerSheet.show(context);
+                        },
+                        icon: const Icon(
+                          Icons.radar_rounded,
+                          size: 18,
+                          color: Colours.orbViolet,
+                        ),
+                        label: Text(
+                          Localizations.localeOf(sheetContext).languageCode ==
+                                  'fa'
+                              ? 'باز کردن اسکنر IP تمیز'
+                              : 'Open Clean IP Scanner',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

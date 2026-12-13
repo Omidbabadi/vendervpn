@@ -71,6 +71,8 @@ class CacheHelper {
   /// The user's chosen [ConnectionMode] for the CDN Clean IP Scanner
   /// (`normal` or `aggressive`), saved as its enum name.
   static const _cdnConnectionMode = 'cdn_scanner_connection_mode';
+  static const _cdnCustomCidrsKey = 'cdn_scanner_custom_cidrs';
+  static const _cdnRemoteCidrsPrefix = 'cdn_remote_cidrs:';
 
   static const _directIranEnabledKey = 'direct_iran_enabled';
   static const _dnsPresetKey = 'dns_preset';
@@ -358,6 +360,25 @@ class CacheHelper {
 
   Future<void> cacheCdnGoodIpsJson(String providerId, String json) async {
     await _pref.setString('$_cdnGoodIpsPrefix$providerId', json);
+  }
+
+  Future<void> removeCdnCacheForKey(String providerKey) async {
+    await _pref.remove('$_cdnBestIpPrefix$providerKey');
+    await _pref.remove('$_cdnGoodIpsPrefix$providerKey');
+    await _pref.remove('$_cdnSubnetHealthPrefix$providerKey');
+  }
+
+  String get cdnCustomCidrsRaw => _pref.getString(_cdnCustomCidrsKey) ?? '';
+
+  Future<void> cacheCdnCustomCidrsRaw(String raw) async {
+    await _pref.setString(_cdnCustomCidrsKey, raw);
+  }
+
+  String? cdnRemoteCidrsJson(String providerId) =>
+      _pref.getString('$_cdnRemoteCidrsPrefix$providerId');
+
+  Future<void> cacheCdnRemoteCidrsJson(String providerId, String json) async {
+    await _pref.setString('$_cdnRemoteCidrsPrefix$providerId', json);
   }
 
   String? get cdnConnectionMode => _pref.getString(_cdnConnectionMode);
