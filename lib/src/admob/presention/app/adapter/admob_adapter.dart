@@ -37,13 +37,15 @@ class AdmobAdapter extends _$AdmobAdapter {
 
   bool _isInitialized = false;
 
-  /// Strict guard: neither `MobileAds.instance.initialize()` nor any ad request
-  /// may run if V2Ray TUN has not started yet.
-  bool get _isV2rayStarted => !Cache.instance.isVpnDisconnected;
+  /// Strict fail-closed guard: neither UMP consent, `MobileAds.initialize()`,
+  /// nor any ad request may run unless a real VPN TUN is confirmed running AND
+  /// VenderVPN's own traffic is routed through it (never disconnected,
+  /// pre-TUN, Proxy-Only, or Per-App allowlist `excludeSelf` modes).
+  bool get _isTunnelReadyForAds => Cache.instance.isAppTrafficTunneled;
 
   Future<bool> init() async {
-    if (!_isV2rayStarted) {
-      appLog('Blocked AdMob init: V2Ray TUN has not started yet.');
+    if (!_isTunnelReadyForAds) {
+      appLog('Blocked AdMob init: app traffic is not routed through VPN TUN.');
       return false;
     }
     if (_isInitialized) return true;
@@ -66,13 +68,13 @@ class AdmobAdapter extends _$AdmobAdapter {
   }
 
   Future<void> loadInterstitialAd(LoadInterstitialAdParams params) async {
-    if (!_isV2rayStarted) {
-      appLog('Blocked InterstitialAd load: V2Ray TUN has not started yet.');
+    if (!_isTunnelReadyForAds) {
+      appLog('Blocked InterstitialAd load: app traffic is not tunneled.');
       params.onAdFailed();
       return;
     }
     final ok = await init();
-    if (!ok || !_isV2rayStarted) {
+    if (!ok || !_isTunnelReadyForAds) {
       params.onAdFailed();
       return;
     }
@@ -89,7 +91,7 @@ class AdmobAdapter extends _$AdmobAdapter {
   }
 
   Future<void> showInterstitialAd(ShowInterstitialAdParams params) async {
-    if (!_isV2rayStarted) {
+    if (!_isTunnelReadyForAds) {
       params.onAdFailedToShowFullScreenContent();
       return;
     }
@@ -106,15 +108,15 @@ class AdmobAdapter extends _$AdmobAdapter {
   }
 
   Future<void> showBannerAd(double width) async {
-    if (!_isV2rayStarted) {
-      appLog('Blocked BannerAd load: V2Ray TUN has not started yet.');
+    if (!_isTunnelReadyForAds) {
+      appLog('Blocked BannerAd load: app traffic is not tunneled.');
       return;
     }
     final ok = await init();
-    if (!ok || !_isV2rayStarted || !ref.mounted) return;
+    if (!ok || !_isTunnelReadyForAds || !ref.mounted) return;
 
     final result = await _showBannerAd.call(width);
-    if (!ref.mounted || !_isV2rayStarted) {
+    if (!ref.mounted || !_isTunnelReadyForAds) {
       result.fold((_) {}, (handle) => handle.dispose());
       return;
     }
@@ -129,12 +131,12 @@ class AdmobAdapter extends _$AdmobAdapter {
 
   /// Returns true when a rewarded ad is loaded and ready to show.
   Future<bool> loadRewardedAd({String? userId, String? customData}) async {
-    if (!_isV2rayStarted) {
-      appLog('Blocked RewardedAd load: V2Ray TUN has not started yet.');
+    if (!_isTunnelReadyForAds) {
+      appLog('Blocked RewardedAd load: app traffic is not tunneled.');
       return false;
     }
     final ok = await init();
-    if (!ok || !_isV2rayStarted) return false;
+    if (!ok || !_isTunnelReadyForAds) return false;
     state = const RewardedAdLoading();
     final result = await _loadRewardedAd.call(
       userId: userId,
@@ -154,7 +156,7 @@ class AdmobAdapter extends _$AdmobAdapter {
 
   /// Returns true only if the user watched the ad to the end.
   Future<bool> showRewardedAd() async {
-    if (!_isV2rayStarted) return false;
+    if (!_isTunnelReadyForAds) return false;
     state = const RewardedAdShowing();
     final result = await _showRewardedAd.call();
     return result.fold(

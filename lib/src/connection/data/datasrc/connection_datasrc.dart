@@ -195,8 +195,6 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
               ? bypassSubnets
               : Constants.subnets;
 
-      markedConnected = true;
-      Cache.instance.setVpnDisconnected(false);
       await _v2ray.startV2Ray(
         remark: remark,
         config: patchedConfig,
@@ -208,6 +206,8 @@ class ConnectionDatasrcImpl implements ConnectionDatasrc {
         notificationDisconnectButtonName: 'Disconnect $remark',
         trafficLimitBytes: trafficLimitBytes,
       );
+      markedConnected = true;
+      Cache.instance.setVpnDisconnected(false);
     } on ConnectionException {
       if (markedConnected) Cache.instance.setVpnDisconnected(true);
       rethrow;

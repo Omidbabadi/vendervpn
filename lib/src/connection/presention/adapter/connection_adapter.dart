@@ -154,6 +154,14 @@ class ConnectionAdapter extends _$ConnectionAdapter
 
   /// The app restarted with the tunnel still up.
   void restoreConnectedState(Config config) {
+    final proxyOnly = Platform.isIOS || ref.read(perAppProxyProvider).proxyOnly;
+    final routing =
+        proxyOnly
+            ? const PerAppProxyVpnRouting(excludeSelf: false)
+            : ref.read(perAppProxyProvider.notifier).resolveRoutingForVpn();
+    Cache.instance.setVpnDisconnected(false);
+    Cache.instance.setAppTrafficTunneled(!proxyOnly && !routing.excludeSelf);
+
     final strategy = _strategies.forConfig(config);
     _active = strategy;
     state = ConnectionStateConnected(status, config);
@@ -505,6 +513,12 @@ class ConnectionAdapter extends _$ConnectionAdapter
         }
         if (isUp) {
           connected = candidate;
+          // Only permit AdMob/UMP once a real VPN TUN is confirmed running AND
+          // VenderVPN itself is routed inside the tunnel (never in Proxy-Only
+          // or Per-App allowlist `excludeSelf` modes).
+          Cache.instance.setAppTrafficTunneled(
+            !proxyOnly && !routing.excludeSelf,
+          );
           break;
         }
         appLog('Service not running for ${candidate.remark}, trying next node');
@@ -688,6 +702,9 @@ class ConnectionAdapter extends _$ConnectionAdapter
           state = const ConnectionStateError(ConnectionErrorCode.connectFailed);
           return;
         }
+        Cache.instance.setAppTrafficTunneled(
+          !proxyOnly && !routing.excludeSelf,
+        );
         tunnelOwnerId = restartOwnerId;
       }
     }
